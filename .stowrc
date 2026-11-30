@@ -5,3 +5,4 @@
 --ignore=windows
 --ignore=mac
 --ignore=docs
+--ignore=fonts

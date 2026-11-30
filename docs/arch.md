@@ -34,6 +34,18 @@ git clone https://github.com/piyush-pawar-17/dotfiles.git ~/code/dotfiles
 cd ~/code/dotfiles
 ```
 
+## Install Fonts
+
+`fonts/HelixMonoLiga/` holds Helix Mono with Fira Code ligatures and Nerd Font
+icons added, which Ghostty uses as `HelixMonoLiga Nerd Font`. Install it for
+the current user:
+
+```sh
+mkdir -p ~/.local/share/fonts/HelixMonoNerd
+cp fonts/HelixMonoLiga/*.ttf ~/.local/share/fonts/HelixMonoNerd/
+fc-cache -f
+```
+
 ## Link Dotfiles
 
 Do not run `stow .` on Omarchy. It links the contents of each directory

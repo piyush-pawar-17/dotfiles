@@ -22,5 +22,6 @@ configuration is linked into `~/.config`.
   that highlights the focused monitor
 - `windows/`: GlazeWM and Zebar configuration
 - `mac/`: AeroSpace configuration
+- `fonts/`: Helix Mono patched with ligatures and Nerd Font icons
 
 Each guide explains which files need machine-specific changes before use.
