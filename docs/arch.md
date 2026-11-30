@@ -49,12 +49,12 @@ fc-cache -f
 ## Link Dotfiles
 
 Do not run `stow .` on Omarchy. It links the contents of each directory
-directly into `~/.config` and would also link `ghostty/` over Omarchy's
-configuration. Instead, move any existing configuration aside and link each
-directory individually:
+directly into `~/.config` instead of linking the directories themselves.
+Instead, move any existing configuration aside and link each directory
+individually:
 
 ```sh
-for dir in bat fastfetch hunk hypr nvim tmux zsh; do
+for dir in bat fastfetch ghostty hunk hypr nvim tmux zsh; do
   [ -e ~/.config/$dir ] && mv ~/.config/$dir ~/.config/$dir.bak
   ln -s ~/code/dotfiles/$dir ~/.config/$dir
 done
@@ -83,15 +83,17 @@ The sessionizer opens projects under `~/code`.
 
 ## Configure Ghostty
 
-`ghostty/config` holds the font, colors, padding, and keybindings. Copy its
-settings into Omarchy's `~/.config/ghostty/config` rather than replacing the
-file, so the Omarchy keybindings, cursor, and Hyprland performance settings
-are kept.
+`ghostty/config` is a full replacement for Omarchy's Ghostty configuration. It
+holds the font, colors, padding, and keybindings, plus the Omarchy cursor,
+keybinding, and Hyprland performance settings. Link the whole directory, as the
+loop above does, rather than only the `config` file: `omarchy-font-set` and
+`omarchy-display-text-size` edit the file with `sed -i`, which would replace a
+file symlink with a regular file.
 
 Ghostty loads `config-file` includes after the main file, so Omarchy's theme
-include overrides the background and cursor colors set here. Comment out the
-`config-file` line to keep these colors, at the cost of Ghostty no longer
-following Omarchy theme changes.
+include would override the background and cursor colors set here. The
+`config-file` line is commented out to keep these colors, at the cost of
+Ghostty no longer following Omarchy theme changes.
 
 ## Configure Zsh
 
