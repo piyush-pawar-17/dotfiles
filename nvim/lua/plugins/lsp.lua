@@ -71,6 +71,23 @@ return {
 				end,
 			})
 
+			-- gopls marks the package-name part of an import path as a namespace token,
+			-- so `"path/filepath"` renders in two colours. Paint those tokens as strings.
+			vim.api.nvim_create_autocmd("LspTokenUpdate", {
+				group = vim.api.nvim_create_augroup("go-import-tokens", { clear = true }),
+				pattern = "*.go",
+				callback = function(args)
+					local token = args.data.token
+					if token.type ~= "namespace" then
+						return
+					end
+					local ok, node = pcall(vim.treesitter.get_node, { bufnr = args.buf, pos = { token.line, token.start_col } })
+					if ok and node and node:type():find("string") then
+						vim.lsp.semantic_tokens.highlight_token(token, args.buf, args.data.client_id, "@string")
+					end
+				end,
+			})
+
 			local capabilities = vim.lsp.protocol.make_client_capabilities()
 			capabilities = require("blink.cmp").get_lsp_capabilities(capabilities)
 
