@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "piyush.youtube",
+  "name": "YouTube",
+  "version": "1.0.0",
+  "author": "piyush",
+  "description": "Controls for YouTube and YouTube Music playing in the browser",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "YouTube",
+    "description": "Controls for YouTube and YouTube Music playing in the browser",
+    "category": "Media",
+    "allowMultiple": false,
+    "defaultSection": "centerEnd"
+  }
+}

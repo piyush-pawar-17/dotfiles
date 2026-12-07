@@ -1,0 +1,13 @@
+{
+  "kind.youtube": "YouTube",
+  "kind.music": "YouTube Music",
+  "untitled": "Untitled",
+  "previous": "Previous",
+  "next": "Next",
+  "playPause": "Play / Pause",
+  "tooltip.more": {
+    "one": "%1 (+%2 more)",
+    "other": "%1 (+%2 more)"
+  },
+  "nowPlaying": "Now playing · %1"
+}
