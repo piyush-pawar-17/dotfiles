@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Services.Mpris
 import Quickshell.Wayland
@@ -11,8 +10,7 @@ import "Model.js" as Model
 
 // YouTube and YouTube Music in the bar: the site's glyph, a small visualizer,
 // and the playing title scrolling; a card per player with transport controls
-// and a seek bar, tinted from its artwork; and a "now playing" toast when the
-// track changes.
+// and a seek bar, tinted from its artwork.
 BarWidget {
   id: root
   moduleName: "piyush.youtube"
@@ -36,7 +34,6 @@ BarWidget {
   // or a window title changes, never on a clock.
   property var entries: []
   property var rememberedKinds: ({})
-  property var lastTitles: ({})
   property string entriesSignature: ""
 
   readonly property var primary: entries.length > 0 ? entries[0].player : null
@@ -69,36 +66,8 @@ BarWidget {
   // The bar's summon/hide/toggle routing looks for open/close/opened, so
   // `omarchy-shell shell toggle piyush.youtube` can be bound to a key.
   readonly property bool opened: popupOpen
-  function open() { if (entries.length > 0) { toastOpen = false; popupOpen = true } }
+  function open() { if (entries.length > 0) popupOpen = true }
   function close() { popupOpen = false }
-
-  // ------------------------------------------------------------------ toast
-  property bool toastOpen: false
-  property var toastPlayer: null
-  property string toastKind: ""
-
-  readonly property string screenName: {
-    var w = root.QsWindow.window
-    return w && w.screen ? String(w.screen.name || "") : ""
-  }
-  readonly property bool onFocusedMonitor: !screenName || !Hyprland.focusedMonitor || Hyprland.focusedMonitor.name === screenName
-
-  // A popout identity of its own, so the bar can close the toast when another
-  // popout opens.
-  QtObject {
-    id: toastKey
-    function close() { root.toastOpen = false }
-  }
-
-  function announce(player, kind) {
-    if (popupOpen || !onFocusedMonitor || !bar) return
-    // Never push aside a popout the user opened.
-    if (bar.activePopout && bar.activePopout !== toastKey) return
-    toastPlayer = player
-    toastKind = kind
-    toastOpen = true
-    toastTimer.restart()
-  }
 
   // --------------------------------------------------------------- helpers
   function glyphFor(kind) { return kind === "music" ? musicGlyph : youtubeGlyph }
@@ -126,9 +95,7 @@ BarWidget {
   function rebuild() {
     var wins = windowList()
     var nextKinds = {}
-    var nextTitles = {}
     var list = []
-    var change = null
 
     for (var i = 0; i < players.length; i++) {
       var p = players[i]
@@ -143,21 +110,16 @@ BarWidget {
       var title = Model.cleanText(p.trackTitle)
       if (!title && !p.isPlaying) continue
       list.push({ player: p, kind: kind })
-
-      if (Model.isTrackChange(lastTitles[key], title, p.isPlaying) && !change) change = { player: p, kind: kind }
-      nextTitles[key] = title || lastTitles[key] || ""
     }
     list.sort(Model.compareEntries)
 
     rememberedKinds = nextKinds
-    lastTitles = nextTitles
     var signature = list.map(function(e) { return Model.playerKey(e.player) + "=" + e.kind }).join("|")
     if (signature !== entriesSignature) {
       entriesSignature = signature
       entries = list
     }
-    if (list.length === 0) { popupOpen = false; toastOpen = false }
-    if (change) announce(change.player, change.kind)
+    if (list.length === 0) popupOpen = false
   }
 
   function scheduleRebuild() { rebuildTimer.restart() }
@@ -177,7 +139,6 @@ BarWidget {
     var win = windows[index]
     if (win && win.activate) win.activate()
     popupOpen = false
-    toastOpen = false
   }
 
   // ------------------------------------------------------------ visualizer
@@ -261,16 +222,6 @@ BarWidget {
         var p = root.entries[i].player
         if (p && p.isPlaying && p.positionSupported) p.positionChanged()
       }
-    }
-  }
-
-  Timer {
-    id: toastTimer
-    interval: 4500
-    repeat: false
-    onTriggered: {
-      if (toast.containsMouse) restart()
-      else root.toastOpen = false
     }
   }
 
@@ -365,10 +316,7 @@ BarWidget {
     onClicked: function(mouse) {
       if (mouse.button === Qt.MiddleButton) root.togglePlaying(root.primary)
       else if (mouse.button === Qt.RightButton) { if (root.primary && root.primary.canGoNext) root.primary.next() }
-      else {
-        root.toastOpen = false
-        root.popupOpen = !root.popupOpen
-      }
+      else root.popupOpen = !root.popupOpen
     }
     onWheel: function(wheel) {
       var p = root.primary
@@ -377,7 +325,7 @@ BarWidget {
       else if (wheel.angleDelta.y < 0 && p.canGoNext) p.next()
     }
     onEntered: {
-      if (!root.bar || root.popupOpen || root.toastOpen || !root.primary) return
+      if (!root.bar || root.popupOpen || !root.primary) return
       var text = root.entries.length > 1
         ? strings.tn("tooltip.more", root.entries.length - 1).arg(root.trackLine(root.primary)).arg(Commons.I18n.formatNumber(root.entries.length - 1))
         : root.trackLine(root.primary)
@@ -658,84 +606,6 @@ BarWidget {
             }
           }
         }
-      }
-    }
-  }
-
-  // ------------------------------------------------------------ now playing
-  // A passive card under the widget for a few seconds after the track
-  // changes; hovering keeps it, clicking opens the full card.
-  PopupCard {
-    id: toast
-    anchorItem: root
-    bar: root.bar
-    owner: toastKey
-    triggerMode: "hover"
-    open: root.toastOpen
-    contentWidth: toast.fittedContentWidth(Style.space(300))
-    contentHeight: toast.fittedContentHeight(toastRow.implicitHeight)
-
-    Row {
-      id: toastRow
-      width: parent.width
-      spacing: Style.space(10)
-
-      ArtTile {
-        id: toastArt
-        width: Style.space(48)
-        height: Style.space(48)
-        player: root.toastPlayer
-        glyphText: root.glyphFor(root.toastKind)
-        load: toast.visible
-        fg: root.fg
-        fontFamily: root.fontFamily
-        anchors.verticalCenter: parent.verticalCenter
-      }
-
-      Column {
-        width: parent.width - toastArt.width - parent.spacing
-        spacing: Style.space(2)
-        anchors.verticalCenter: parent.verticalCenter
-
-        Text {
-          textFormat: Text.PlainText
-          text: strings.t("nowPlaying").arg(root.kindLabel(root.toastKind)).toUpperCase()
-          color: Qt.darker(root.fg, 1.4)
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
-          font.letterSpacing: 1
-          elide: Text.ElideRight
-          width: parent.width
-        }
-        Text {
-          textFormat: Text.PlainText
-          text: Model.cleanText(root.toastPlayer ? root.toastPlayer.trackTitle : "") || strings.t("untitled")
-          color: root.fg
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.body
-          font.bold: true
-          elide: Text.ElideRight
-          width: parent.width
-        }
-        Text {
-          textFormat: Text.PlainText
-          text: Model.cleanText(root.toastPlayer ? root.toastPlayer.trackArtist : "")
-          color: Qt.darker(root.fg, 1.3)
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.bodySmall
-          elide: Text.ElideRight
-          width: parent.width
-          visible: text !== ""
-        }
-      }
-    }
-
-    MouseArea {
-      anchors.fill: parent
-      cursorShape: Qt.PointingHandCursor
-      onClicked: {
-        root.toastOpen = false
-        root.popupOpen = true
       }
     }
   }

@@ -71,10 +71,4 @@ assert.deepEqual(M.parseLevels("10;20;30;40;50;60;", 5, 100).length, 5)
 assert.deepEqual(M.parseLevels("garbage", 5, 100), [])
 assert.deepEqual(M.parseLevels("", 5, 100), [])
 
-// Track-change announcements: only real changes while playing.
-assert.equal(M.isTrackChange("A", "B", true), true)
-assert.equal(M.isTrackChange("A", "B", false), false)
-assert.equal(M.isTrackChange(undefined, "B", true), false) // first sighting
-assert.equal(M.isTrackChange("A", "", true), false)        // blank mid-skip
-assert.equal(M.isTrackChange("A", "A", true), false)
 console.log("ok (round 2)")

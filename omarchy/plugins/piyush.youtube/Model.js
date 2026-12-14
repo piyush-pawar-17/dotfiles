@@ -165,19 +165,11 @@ function parseLevels(line, count, maxRange) {
   return out
 }
 
-// Whether a rebuilt track title is a change worth announcing: the player was
-// seen before with a different, non-empty title and is playing now. Browsers
-// blank the title mid-skip, so blank titles never count.
-function isTrackChange(previousTitle, title, playing) {
-  return !!playing && !!title && !!previousTitle && previousTitle !== title
-}
-
 if (typeof module !== "undefined") {
   module.exports = {
     windowIndexFor: windowIndexFor,
     pickTint: pickTint,
     parseLevels: parseLevels,
-    isTrackChange: isTrackChange,
     kindForUrl: kindForUrl,
     kindForArt: kindForArt,
     kindForWindow: kindForWindow,

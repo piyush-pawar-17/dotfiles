@@ -8,6 +8,5 @@
   "tooltip.more": {
     "one": "%1 (+%2 more)",
     "other": "%1 (+%2 more)"
-  },
-  "nowPlaying": "Now playing · %1"
+  }
 }
