@@ -16,10 +16,6 @@ function take {
 	cd $1
 }
 
-# Git
-alias gbdf="git branch | fzf -m | xargs git branch -D"
-alias gco="git branch | fzf | xargs git checkout"
-alias glc='git pull origin $(git branch --show-current)'
+# Git (worktree/branch helpers, gss, gl/glc/gpc: git-helpers/gwt.zsh)
 alias glo="git log --oneline --pretty=format:'%C(bold yellow)%h%C(reset)%C(reset)%C(auto)%d%C(reset) - %C(white)%s%C(reset) %C(dim white)- %an (%ar)'"
 alias gsp='git reflog | grep ".*checkout: moving from.*to.*$(git branch --show-current)" | tail -n1 | sed "s/.*checkout: moving from \(.*\) to.*/\1/"'
-alias gss="git status -s"
