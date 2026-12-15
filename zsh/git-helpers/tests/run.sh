@@ -32,7 +32,27 @@ grep -E -- "$FZF_PICK" "$TMP/fzf_in"
 EOF
 cat > "$TMP/bin/gh" <<'EOF'
 #!/usr/bin/env bash
-# Print $GH_OUT; fail if unset so unexpected calls show up.
+# Log the call. "pr create" and "pr view --web" succeed silently. Other
+# "pr view" calls print $GH_VIEW if set ("none" = no PR, exit 1). Otherwise
+# print $GH_OUT; fail if unset so unexpected calls show up.
+printf '%s\n' "$*" >> "$TMP/gh_calls"
+case "$1 $2" in
+  "pr create")
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --title) printf '%s' "$2" > "$TMP/gh_title"; shift ;;
+        --body) printf '%s' "$2" > "$TMP/gh_body"; shift ;;
+      esac
+      shift
+    done
+    exit 0 ;;
+  "pr view")
+    for a in "$@"; do [ "$a" = --web ] && exit 0; done
+    if [ -n "${GH_VIEW:-}" ]; then
+      [ "$GH_VIEW" = none ] && { echo "no pull requests found" >&2; exit 1; }
+      printf '%s\n' "$GH_VIEW"; exit 0
+    fi ;;
+esac
 [ -n "${GH_OUT:-}" ] || { echo "gh called unexpectedly: $*" >&2; exit 1; }
 printf '%s\n' "$GH_OUT"
 EOF
@@ -442,6 +462,100 @@ test_bd_load() {
   git remote set-url origin "file://$PWD/nope"
   helpers _bd-rows fetch "$state" >/dev/null
   eq "$(FZF_QUERY=x helpers _bd-load "$state")" "change-header(fetch failed; using local refs)"
+}
+
+# --- pr --------------------------------------------------------------------
+
+test_pr_creates_after_push() {
+  setup_repo
+  cd "$R"
+  cd "$(helpers add feat/pr 2>/dev/null)"
+  git commit -q --allow-empty -m work
+  : > "$TMP/gh_calls"
+  GH_VIEW=none helpers pr --draft --fill >/dev/null 2>&1
+  eq "$(git rev-parse origin/feat/pr)" "$(git rev-parse HEAD)"
+  eq "$(git rev-parse --abbrev-ref '@{upstream}')" origin/feat/pr
+  grep -qx 'pr create --head feat/pr --draft --fill' "$TMP/gh_calls" || fail_msg "create call: $(cat "$TMP/gh_calls")"
+}
+
+# An editor that saves what it was given, then applies $EDIT_SCRIPT (sed).
+pr_editor() {
+  cat > "$TMP/editor" <<'EOF'
+#!/bin/sh
+cp "$1" "$TMP/draft"
+[ -n "${EDIT_SCRIPT:-}" ] && sed -i.bak "$EDIT_SCRIPT" "$1"
+exit 0
+EOF
+  chmod +x "$TMP/editor"
+  export GIT_EDITOR="$TMP/editor"
+}
+
+test_pr_prefill_one_commit() {
+  setup_repo
+  cd "$R"
+  cd "$(helpers add feat/one 2>/dev/null)"
+  git commit -q --allow-empty -m 'feat: the title' -m 'Body line.'
+  pr_editor
+  rm -f "$TMP/gh_title" "$TMP/gh_body"
+  GH_VIEW=none helpers pr --draft >/dev/null 2>&1
+  eq "$(cat "$TMP/draft")" $'feat: the title\n\nBody line.'
+  eq "$(cat "$TMP/gh_title")" 'feat: the title'
+  eq "$(cat "$TMP/gh_body")" 'Body line.'
+  grep -q -- '--draft' "$TMP/gh_calls" || fail_msg "flags kept"
+}
+
+test_pr_prefill_many_commits_and_template() {
+  setup_repo
+  cd "$R"
+  cd "$(helpers add feat/many 2>/dev/null)"
+  mkdir .github && printf '## Testing\n' > .github/pull_request_template.md
+  git add .github && git commit -qm 'first change'
+  git commit -q --allow-empty -m 'second change'
+  pr_editor
+  EDIT_SCRIPT='1s/.*/Edited title/' GH_VIEW=none helpers pr >/dev/null 2>&1
+  eq "$(cat "$TMP/draft")" $'first change\n\n- first change\n- second change\n\n## Testing'
+  eq "$(cat "$TMP/gh_title")" 'Edited title'
+  eq "$(cat "$TMP/gh_body")" $'- first change\n- second change\n\n## Testing'
+}
+
+test_pr_empty_title_cancels() {
+  setup_repo
+  cd "$R"
+  cd "$(helpers add feat/cancel 2>/dev/null)"
+  git commit -q --allow-empty -m work
+  pr_editor
+  : > "$TMP/gh_calls"
+  ! EDIT_SCRIPT='1s/.*//' GH_VIEW=none helpers pr >/dev/null 2>&1 || fail_msg "should fail"
+  ! git rev-parse -q --verify origin/feat/cancel >/dev/null || fail_msg "should not push"
+  ! grep -q 'pr create' "$TMP/gh_calls" || fail_msg "should not create"
+}
+
+test_pr_skips_push_when_up_to_date() {
+  setup_repo
+  cd "$R"
+  cd "$(helpers add feature/remote 2>/dev/null)"
+  git config remote.origin.pushurl /nonexistent   # any push would fail
+  GH_VIEW=none helpers pr --fill >/dev/null 2>&1 || fail_msg "should not push"
+}
+
+test_pr_opens_existing() {
+  setup_repo
+  cd "$R"
+  cd "$(helpers add feature/remote 2>/dev/null)"
+  : > "$TMP/gh_calls"
+  local out err
+  out=$(GH_VIEW=$'5\tMERGED\thttps://x/pull/5' helpers pr --draft 2>"$TMP/err")
+  eq "$out" https://x/pull/5
+  grep -q 'PR #5 is merged' "$TMP/err" || fail_msg "state note"
+  grep -q 'ignoring: --draft' "$TMP/err" || fail_msg "ignored flags note"
+  grep -qx 'pr view feature/remote --web' "$TMP/gh_calls" || fail_msg "web call"
+  ! grep -q 'pr create' "$TMP/gh_calls" || fail_msg "should not create"
+}
+
+test_pr_refuses_default_branch() {
+  setup_repo
+  cd "$R/main"
+  ! GH_VIEW=none helpers pr >/dev/null 2>&1 || fail_msg "should fail on main"
 }
 
 # --- st --------------------------------------------------------------------

@@ -25,7 +25,7 @@ The pain points this addresses:
   `PATH`: the wrapper calls the `git-helpers.sh` next to it by path.
 - `git-helpers.zsh`: sourced from `.zshrc` after `compinit`. Defines the short
   commands as functions (`gwa`=`add`, `gwr`=`rm`, `gco`=`co`,
-  `gbd`=`bd`, `gss`=`st`, `gclone`=`clone`, `gfix`=`fix`), the pull/push
+  `gbd`=`bd`, `gss`=`st`, `gpr`=`pr`, `gclone`=`clone`, `gfix`=`fix`), the pull/push
   aliases, and completion.
   `GIT_HELPERS_BIN` overrides the script path.
 - No bash wrapper for now; `git-helpers.sh` itself does not depend on the user's shell.
@@ -136,6 +136,29 @@ user's shell, except the `gwr` wrapper as noted below.
 4. Same preview as `gco`.
 5. Delete the selected branches with `git branch -D`.
 
+### `gpr [gh pr create flags]` — open or create the branch's PR
+
+1. Refuse on a detached HEAD or the default branch.
+2. If `gh pr view <branch>` finds a PR (open, merged or closed): print its URL,
+   open it with `gh pr view --web`, and note on stderr if it isn't open or if
+   flags were given (they're ignored).
+3. Otherwise, unless the flags set the text (`--title`, `--body`,
+   `--body-file`, `--fill*`, `--editor`, `--web`, `--template`), prefill it
+   and open git's editor (`git var GIT_EDITOR`, on the terminal even when
+   stdout is captured). Commits are `origin/<default>..HEAD`:
+   - one commit → title = its subject, body = its body;
+   - several → title = the oldest subject, body = `- <subject>` per commit;
+   - a PR template (`.github/`, root or `docs/`, `pull_request_template.md`
+     in either case) goes after the body.
+
+   The first line is the title, the rest the body. An empty title or a failed
+   editor cancels before anything is pushed.
+4. Push first unless the upstream is already `origin/<branch>` and
+   `HEAD` isn't ahead of it: `git push -u origin <branch>`. Pushing here means
+   `gh` never asks where to push. A failed push (e.g. diverged) stops here.
+5. `gh pr create --head <branch> --title … --body … [flags]` (or just
+   `[flags]` when they set the text).
+
 ### `gss` — short status with line counts
 
 Replaces the old `gss` alias (`git status -s`). Works from anywhere in a
@@ -235,6 +258,11 @@ and 5. Each test runs in its own folder with a throwaway local "origin". `fzf` a
 - `gco`: argument, fork PR, picker rows and order.
 - `gwr`: deletes the branch, `-k` keeps it, the dirty prompt text and yes / no,
   `-f`, default branch never deleted, removal by `.` from inside, picker rows.
+- `gpr`: prefill for one commit and for several plus a template, edited
+  title used, empty title cancels without pushing; pushes then creates with
+  flags passed through, no push when up to
+  date, opens an existing PR (state and ignored-flags notes), refuses the
+  default branch.
 - `gss`: sections and counts, a file both staged and unstaged, renames, binary
   files, deletions, untracked files and folders, clean worktree, running from a
   subfolder, a repo with no commits, conflicts and their kinds, no colors when

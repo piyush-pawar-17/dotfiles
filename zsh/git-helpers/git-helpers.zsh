@@ -9,6 +9,7 @@ function gwa { $_GIT_HELPERS_BIN add "$@" }
 function gco { $_GIT_HELPERS_BIN co "$@" }
 function gbd { $_GIT_HELPERS_BIN bd "$@" }
 function gss { $_GIT_HELPERS_BIN st "$@" }
+function gpr { $_GIT_HELPERS_BIN pr "$@" }
 function gclone { $_GIT_HELPERS_BIN clone "$@" }
 function gfix { $_GIT_HELPERS_BIN fix "$@" }
 

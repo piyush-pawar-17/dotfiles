@@ -26,6 +26,7 @@ source ${ZDOTDIR}/git-helpers/git-helpers.zsh
 | `gwr [-k] [-f] [worktree...]` | Remove worktrees (picker if none given) and their branches |
 | `gco [branch \| #PR \| PR-URL]` | Checkout, or pick a branch |
 | `gbd` | Pick branches to delete; `[gone]` ones preselected |
+| `gpr [gh pr create flags]` | Open the branch's PR, or create one from a prefilled title and body |
 | `gss` | Short status split into staged / unstaged / untracked, with `+added -removed` lines |
 | `gl`, `glc`, `gpc` | Pull / pull current / push current (`-u`) |
 | `glo` | One-line log with refs, author and age |

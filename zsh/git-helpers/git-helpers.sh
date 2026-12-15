@@ -29,6 +29,7 @@ usage: git-helpers.sh <command> [args]
   co [branch | #PR | PR-URL]           checkout, or pick a branch
   bd                                   pick branches to delete
   st                                   short status with line counts
+  pr [gh pr create flags]              open the branch's PR, or push and create one
   clone <url> [dir]                    bare clone into <dir>/.git + default worktree
   fix                                  make a bare clone fetch origin/* and set origin/HEAD
   root                                 print <repo>
@@ -505,6 +506,108 @@ cmd_bd() {
 }
 
 # ---------------------------------------------------------------------------
+# pr [gh pr create flags] — open the current branch's PR, or create one
+# ---------------------------------------------------------------------------
+
+# pr_template: the repo's PR template, if any (GitHub's single-file locations).
+pr_template() {
+  local top f
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || return 1
+  for f in .github/pull_request_template.md .github/PULL_REQUEST_TEMPLATE.md \
+    pull_request_template.md PULL_REQUEST_TEMPLATE.md \
+    docs/pull_request_template.md docs/PULL_REQUEST_TEMPLATE.md; do
+    if [[ -f $top/$f ]]; then cat "$top/$f"; return 0; fi
+  done
+  return 1
+}
+
+# pr_draft <base>: prefilled PR text for the commits in <base>..HEAD. First
+# line is the title, then a blank line and the body. One commit: its subject
+# and body. Several: the oldest subject, and a list of all subjects. The PR
+# template, if any, goes after.
+pr_draft() {
+  local base=$1 count title body tmpl
+  count=$(git rev-list --count "$base..HEAD" 2>/dev/null) || count=0
+  if [[ $count -eq 1 ]]; then
+    title=$(git log -1 --format=%s)
+    body=$(git log -1 --format=%b)
+  elif [[ $count -gt 1 ]]; then
+    title=$(git log --reverse --format=%s "$base..HEAD" | head -n 1)
+    body=$(git log --reverse --format='- %s' "$base..HEAD")
+  fi
+  if tmpl=$(pr_template); then body+="${body:+$NL$NL}$tmpl"; fi
+  printf '%s\n\n%s\n' "$title" "$body"
+}
+
+# True if gh pr create flags already say what the title and body are.
+pr_text_given() {
+  local a
+  for a in "$@"; do
+    case $a in
+      -t | --title* | -b | --body* | -F | -f | --fill* | -e | --editor* | -w | --web* | -T | --template*) return 0 ;;
+      -t?* | -b?* | -F?* | -T?*) return 0 ;;
+    esac
+  done
+  return 1
+}
+
+cmd_pr() {
+  local branch default info num state url upstream
+  branch=$(git branch --show-current 2>/dev/null)
+  if [[ -z $branch ]]; then err "not on a branch"; return 1; fi
+  default=$(default_branch 2>/dev/null)
+  if [[ $branch == "$default" ]]; then err "on the default branch ($branch)"; return 1; fi
+
+  # An existing PR for this branch (open, merged or closed): open it.
+  if info=$(gh pr view "$branch" --json number,state,url \
+    -q '[(.number|tostring), .state, .url] | @tsv' 2>/dev/null) && [[ -n $info ]]; then
+    IFS=$TAB read -r num state url <<<"$info"
+    if [[ $state != OPEN ]]; then
+      err "PR #$num is $(printf '%s' "$state" | tr '[:upper:]' '[:lower:]')"
+    fi
+    if [[ $# -gt 0 ]]; then err "PR #$num already exists; ignoring: $*"; fi
+    printf '%s\n' "$url"
+    gh pr view "$branch" --web >&2
+    return
+  fi
+
+  # No PR. Unless the flags give the text, prefill it and let the user edit
+  # it in git's editor, before pushing, so cancelling leaves nothing behind.
+  local -a text=()
+  if ! pr_text_given "$@"; then
+    local file editor title body
+    file=$(mktemp "${TMPDIR:-/tmp}/git-helpers-pr.XXXXXX") || return 1
+    pr_draft "origin/${default:-HEAD}" >"$file"
+    editor=$(git var GIT_EDITOR) || { rm -f "$file"; return 1; }
+    # Run it on the terminal even if stdout is captured (url=$(gpr)).
+    local ok=0
+    if { : </dev/tty >/dev/tty; } 2>/dev/null; then
+      sh -c "$editor \"\$1\"" sh "$file" </dev/tty >/dev/tty || ok=1
+    else
+      sh -c "$editor \"\$1\"" sh "$file" || ok=1
+    fi
+    if [[ $ok -ne 0 ]]; then
+      rm -f "$file"
+      err "editor failed; no PR created"
+      return 1
+    fi
+    title=$(sed -n '1p' "$file")
+    body=$(sed '1d' "$file" | sed '/./,$!d')   # drop blank lines before the body
+    rm -f "$file"
+    if [[ -z ${title//[[:space:]]/} ]]; then err "empty title; no PR created"; return 1; fi
+    text=(--title "$title" --body "$body")
+  fi
+
+  # Push to origin/<branch> first, so gh doesn't ask where to push. Skipped
+  # when it is already there and up to date.
+  upstream=$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null)
+  if [[ $upstream != "origin/$branch" || -n $(git rev-list "origin/$branch..HEAD" 2>/dev/null) ]]; then
+    git push -u origin "$branch" >&2 || return 1
+  fi
+  gh pr create --head "$branch" "${text[@]}" "$@"
+}
+
+# ---------------------------------------------------------------------------
 # clone <url> [dir], fix
 # ---------------------------------------------------------------------------
 
@@ -705,6 +808,7 @@ main() {
     co) cmd_co "$@" ;;
     bd) cmd_bd "$@" ;;
     st) cmd_st "$@" ;;
+    pr) cmd_pr "$@" ;;
     clone) cmd_clone "$@" ;;
     fix) cmd_fix "$@" ;;
     root) repo_root ;;
