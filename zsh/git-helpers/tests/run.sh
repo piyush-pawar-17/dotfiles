@@ -202,6 +202,63 @@ test_add_pr_fork() {
   eq "$(sha_of "$R/alice-main")" "$(origin_sha refs/pull/7/head)"
 }
 
+# A normal (non-bare) clone: <repo> is the main checkout, so gwa needs a path.
+normal_clone() {
+  git clone -q "file://$ORIGIN" n
+  git -C n remote set-head origin -a >/dev/null
+  R="$PWD/n"
+}
+
+test_add_normal_clone_needs_path() {
+  normal_clone
+  cd "$R"
+  local rc=0 msg
+  msg=$(helpers add feature/remote 2>&1 >/dev/null) || rc=$?
+  eq "$rc" 2
+  [[ $msg == *'-p'* ]] || fail_msg "error names -p: $msg"
+  absent "$R/feature-remote"
+}
+
+test_add_normal_clone_into_folder() {
+  normal_clone
+  cd "$R"
+  local out
+  out=$(GH_OUT=$'feature/remote\tfalse\tme\t3' helpers add '#3' -p ../ 2>/dev/null)
+  eq "$out" "$(cd .. && pwd -P)/feature-remote"
+  eq "$(git -C "$out" branch --show-current)" feature/remote
+  eq "$(git -C "$R" rev-parse --abbrev-ref 'feature/remote@{upstream}')" origin/feature/remote
+  eq "$(git -C "$R" status --porcelain)" ""
+}
+
+test_add_normal_clone_exact_path() {
+  normal_clone
+  cd "$R"
+  local out
+  out=$(helpers add --path=../wt-n feat/n origin/other 2>/dev/null)
+  eq "$out" "$(cd .. && pwd -P)/wt-n"
+  eq "$(sha_of "$out")" "$(origin_sha other)"
+}
+
+test_add_path_flag_in_bare_repo() {
+  setup_repo
+  cd "$R"
+  mkdir elsewhere
+  eq "$(helpers add feat/p --path elsewhere 2>/dev/null)" "$R/elsewhere/feat-p"
+  eq "$(helpers add -p"$PWD/../exact" feat/q 2>/dev/null)" "$(cd .. && pwd -P)/exact"
+}
+
+test_add_bad_options() {
+  setup_repo
+  cd "$R"
+  local rc=0
+  helpers add -x feat/o >/dev/null 2>&1 || rc=$?
+  eq "$rc" 2
+  rc=0
+  helpers add feat/o -p >/dev/null 2>&1 || rc=$?
+  eq "$rc" 2
+  no_branch feat/o
+}
+
 test_add_bare_number_is_branch() {
   setup_repo
   cd "$R"

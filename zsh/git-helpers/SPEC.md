@@ -54,7 +54,9 @@ user's shell, except the `gwr` wrapper as noted below.
 
 ## Commands
 
-### `gwa <branch | PR> [base]` — add a worktree
+### `gwa [-p <path>] <branch | PR> [base]` — add a worktree
+
+`-p <path>` / `--path <path>` / `--path=<path>` may come anywhere; see step 4.
 
 1. `git fetch origin` (to stderr). If it fails, warn and continue with local refs.
 2. Resolve the input:
@@ -68,7 +70,15 @@ user's shell, except the `gwr` wrapper as noted below.
    3. Otherwise → create `<branch>` from `[base]` (default `origin/HEAD`), with
       no upstream (`--no-track`), so it doesn't track the default branch.
       An unknown base is an error; a missing `origin/HEAD` says to run `gfix`.
-4. Path = `<repo>/<flat name>`. If the path exists → error, nothing created.
+4. Path:
+   - `-p <path>` given: an existing folder → `<path>/<flat name>` inside it
+     (so `gwa -p ../ '#12'` puts it next to the checkout); otherwise `<path>`
+     is the worktree path.
+   - No `-p`, bare repo (`core.bare` is true, the `gclone` layout) →
+     `<repo>/<flat name>`.
+   - No `-p`, normal clone → error (exit 2, before any fetch): `<repo>` is the
+     main checkout, so the worktree would land inside it.
+   - If the path exists → error, nothing created.
 5. Create the worktree.
 6. If `<repo>/.worktree-setup` exists and is executable, run it with cwd = the
    new worktree and arguments `<branch> <main-worktree-path>`
@@ -198,7 +208,8 @@ alias glo="git log --oneline --pretty=format:'%C(bold yellow)%h%C(reset)%C(reset
 
 ## Completion
 
-zsh `compdef`: branches for `gwa` and `gco`; refs for `gwa`'s base; worktree
+zsh `compdef`: branches for `gwa` and `gco`; refs for `gwa`'s base, and
+folders for its `-p`/`--path`; worktree
 folders and the `-k`/`-f` flags for `gwr`. Data comes from
 `git-helpers.sh _complete <branches|refs|worktrees>`.
 
@@ -216,7 +227,9 @@ and 5. Each test runs in its own folder with a throwaway local "origin". `fzf` a
 
 - `gwa`: the three branch rules, the flat path, existing-path error, base
   override, bad base, running from inside a worktree, setup script (success and
-  failure), stdout is only the path.
+  failure), stdout is only the path; `-p`: required in a normal clone, an
+  existing folder gets `<path>/<flat name>`, an exact path, all three spellings,
+  bad options.
 - PR input: same-repo and fork naming; bare numbers treated as branches; URL
   forms.
 - `gco`: argument, fork PR, picker rows and order.

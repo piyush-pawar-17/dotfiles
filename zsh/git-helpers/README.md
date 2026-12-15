@@ -22,7 +22,7 @@ source ${ZDOTDIR}/git-helpers/git-helpers.zsh
 | --- | --- |
 | `gclone <url> [dir]` | Bare clone into `<dir>/.git`, add the default branch's worktree |
 | `gfix` | Make an existing bare clone fetch `origin/*` and set `origin/HEAD` |
-| `gwa <branch \| #PR \| PR-URL> [base]` | Add a worktree; prints its path |
+| `gwa [-p path] <branch \| #PR \| PR-URL> [base]` | Add a worktree; prints its path |
 | `gwr [-k] [-f] [worktree...]` | Remove worktrees (picker if none given) and their branches |
 | `gco [branch \| #PR \| PR-URL]` | Checkout, or pick a branch |
 | `gbd` | Pick branches to delete; `[gone]` ones preselected |
@@ -32,6 +32,11 @@ source ${ZDOTDIR}/git-helpers/git-helpers.zsh
 
 `gwa` uses a local branch if one exists, else tracks `origin/<branch>`, else
 branches from `[base]` (default `origin/HEAD`). `cd "$(gwa feat/x)"` to jump in.
+
+`-p`/`--path` picks where the worktree goes: an existing folder gets it inside
+(`gwa -p ../ '#12'` → `../<flat-name>`); any other path is used as is. In a
+normal (non-bare) clone `-p` is required, since the clone's own folder is a
+checkout.
 
 If `<repo>/.worktree-setup` is executable, `gwa` runs it in the new worktree
 with arguments `<branch> <main-worktree-path>`.

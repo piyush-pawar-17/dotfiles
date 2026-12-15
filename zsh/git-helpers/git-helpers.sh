@@ -21,7 +21,10 @@ usage() {
   cat <<'EOF'
 usage: git-helpers.sh <command> [args]
 
-  add <branch | #PR | PR-URL> [base]   add a worktree; prints its path
+  add [-p <path>] <branch | #PR | PR-URL> [base]
+                                       add a worktree; prints its path. -p/--path: an
+                                       existing folder gets <path>/<flat-name>, else the
+                                       exact path; required in a non-bare repo
   rm [-k] [-f] [worktree...]           remove worktrees and their branches
   co [branch | #PR | PR-URL]           checkout, or pick a branch
   bd                                   pick branches to delete
@@ -149,13 +152,57 @@ cmd_preview_worktree() {
 # add <branch | #PR | PR-URL> [base]
 # ---------------------------------------------------------------------------
 
+# True if the repo is bare (the gclone layout). A worktree of a bare repo
+# reads core.bare from the shared config, so this works from inside one.
+is_bare() { [[ $(git config --bool core.bare 2>/dev/null) == true ]]; }
+
+# abs_path <path>: <path> made absolute, with its parent folder resolved when
+# that folder exists.
+abs_path() {
+  local dir base
+  dir=$(dirname "$1") base=$(basename "$1")
+  if [[ -d $dir ]]; then
+    dir=$(cd "$dir" && pwd -P) || return 1
+    if [[ $dir == / ]]; then printf '/%s\n' "$base"; else printf '%s/%s\n' "$dir" "$base"; fi
+  elif [[ $1 == /* ]]; then
+    printf '%s\n' "$1"
+  else
+    printf '%s/%s\n' "$PWD" "$1"
+  fi
+}
+
 cmd_add() {
-  if [[ $# -lt 1 || $# -gt 2 ]]; then
-    echo "usage: gwa <branch | #PR | PR-URL> [base]" >&2
+  local usage="usage: gwa [-p <path>] <branch | #PR | PR-URL> [base]"
+  local dest="" have_dest=0 a
+  local -a args=()
+  while [[ $# -gt 0 ]]; do
+    a=$1
+    case $a in
+      -p | --path)
+        if [[ $# -lt 2 ]]; then echo "$usage" >&2; return 2; fi
+        dest=$2 have_dest=1
+        shift
+        ;;
+      --path=*) dest=${a#--path=} have_dest=1 ;;
+      -p?*) dest=${a#-p} have_dest=1 ;;
+      --) shift; args+=("$@"); break ;;
+      -?*) err "unknown option: $a"; echo "$usage" >&2; return 2 ;;
+      *) args+=("$a") ;;
+    esac
+    shift
+  done
+  if [[ ${#args[@]} -lt 1 || ${#args[@]} -gt 2 || ($have_dest -eq 1 && -z $dest) ]]; then
+    echo "$usage" >&2
     return 2
   fi
-  local input=$1 base=${2:-} repo branch wt
+  local input=${args[0]} base=${args[1]:-} repo branch wt
   repo=$(repo_root) || return 1
+  # A normal clone: <repo> is the main checkout, so new worktrees need a place
+  # outside it.
+  if [[ $have_dest -eq 0 ]] && ! is_bare; then
+    err "not a bare repo: give a path with -p (e.g. gwa -p ../ $input)"
+    return 2
+  fi
 
   git fetch origin >&2 || err "fetch failed; using local refs"
 
@@ -165,7 +212,14 @@ cmd_add() {
     branch=$input
   fi
 
-  wt="$repo/${branch//\//-}"
+  if [[ $have_dest -eq 0 ]]; then
+    wt="$repo/${branch//\//-}"
+  elif [[ -d $dest ]]; then
+    # An existing folder holds the worktree, named like in the bare layout.
+    wt="$(cd "$dest" && pwd -P)/${branch//\//-}"
+  else
+    wt=$(abs_path "$dest") || return 1
+  fi
   if [[ -e $wt ]]; then
     err "$wt already exists"
     return 1

@@ -36,7 +36,10 @@ _git_helpers_compadd() {
   items=(${(f)"$($_GIT_HELPERS_BIN _complete $1 2>/dev/null)"})
   compadd -a items
 }
-_git_helpers_comp_gwa() { _arguments '1:branch:{_git_helpers_compadd branches}' '2:base:{_git_helpers_compadd refs}' }
+_git_helpers_comp_gwa() {
+  _arguments '(-p --path)'{-p+,--path=}'[worktree folder or path]:path:_files -/' \
+    '1:branch:{_git_helpers_compadd branches}' '2:base:{_git_helpers_compadd refs}'
+}
 _git_helpers_comp_gco() { _arguments '1:branch:{_git_helpers_compadd branches}' }
 _git_helpers_comp_gwr() { _arguments '-k[keep branches]' '-f[force remove dirty worktrees]' '*:worktree:{_git_helpers_compadd worktrees}' }
 
