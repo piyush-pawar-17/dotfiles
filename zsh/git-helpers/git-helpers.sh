@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# gwt — git helpers for a bare-repo + flat-worktree layout.
+# git-helpers — git helpers for a bare-repo + flat-worktree layout.
 #
 #   <repo>/.git          bare repo
 #   <repo>/<flat-name>   one worktree per branch ("/" in the branch name -> "-")
 #
-# Usage: gwt <add|rm|co|bd|st|clone|fix|root> [args]. See SPEC.md.
-# Short shell commands (gwa, gwr, ...) live in gwt.zsh, which calls this file
+# Usage: git-helpers.sh <add|rm|co|bd|st|clone|fix|root> [args]. See SPEC.md.
+# Short shell commands (gwa, gwr, ...) live in git-helpers.zsh, which calls this file
 # by its path (it is not on PATH).
 #
 # Works with bash 3.2 (macOS): no associative arrays, no mapfile.
@@ -19,7 +19,7 @@ NL=$'\n' TAB=$'\t'
 
 usage() {
   cat <<'EOF'
-usage: gwt <command> [args]
+usage: git-helpers.sh <command> [args]
 
   add <branch | #PR | PR-URL> [base]   add a worktree; prints its path
   rm [-k] [-f] [worktree...]           remove worktrees and their branches
@@ -32,7 +32,7 @@ usage: gwt <command> [args]
 EOF
 }
 
-err() { printf 'gwt: %s\n' "$*" >&2; }
+err() { printf 'git-helpers: %s\n' "$*" >&2; }
 
 # ---------------------------------------------------------------------------
 # helpers
@@ -52,7 +52,7 @@ repo_root() {
 default_branch() {
   local ref
   ref=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) || {
-    err "origin/HEAD is not set; run gwt fix"
+    err "origin/HEAD is not set; run gfix"
     return 1
   }
   printf '%s\n' "${ref#origin/}"
@@ -148,7 +148,7 @@ cmd_preview_worktree() {
 
 cmd_add() {
   if [[ $# -lt 1 || $# -gt 2 ]]; then
-    echo "usage: gwt add <branch | #PR | PR-URL> [base]" >&2
+    echo "usage: gwa <branch | #PR | PR-URL> [base]" >&2
     return 2
   fi
   local input=$1 base=${2:-} repo branch wt
@@ -176,7 +176,7 @@ cmd_add() {
     base=${base:-origin/HEAD}
     if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
       if [[ $base == origin/HEAD ]]; then
-        err "origin/HEAD is not set; run gwt fix"
+        err "origin/HEAD is not set; run gfix"
       else
         err "base '$base' not found"
       fi
@@ -209,7 +209,7 @@ cmd_rm() {
     case $opt in
       k) keep=1 ;;
       f) force=1 ;;
-      *) echo "usage: gwt rm [-k] [-f] [worktree...]" >&2; return 2 ;;
+      *) echo "usage: gwr [-k] [-f] [worktree...]" >&2; return 2 ;;
     esac
   done
   shift $((OPTIND - 1))
@@ -411,7 +411,7 @@ fix_remote() {
 
 cmd_clone() {
   if [[ $# -lt 1 || $# -gt 2 ]]; then
-    echo "usage: gwt clone <url> [dir]" >&2
+    echo "usage: gclone <url> [dir]" >&2
     return 2
   fi
   local url=$1 dir=${2:-}

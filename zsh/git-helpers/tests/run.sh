@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for gwt.sh and gwt.zsh. Run: bash tests/run.sh [test-name...]
+# Tests for git-helpers.sh and git-helpers.zsh. Run: bash tests/run.sh [test-name...]
 #
 # Each test runs in a subshell with errexit, in a fresh folder. fzf and gh are
 # replaced by stub programs at the front of PATH.
@@ -7,7 +7,7 @@
 set -o pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-GWT="$ROOT/gwt.sh"
+BIN="$ROOT/git-helpers.sh"
 TMP=$(mktemp -d)
 TMP=$(cd "$TMP" && pwd -P)
 trap 'rm -rf "$TMP"' EXIT
@@ -63,11 +63,11 @@ absent() { [[ ! -e $1 ]] || fail_msg "should not exist: $1"; }
 has_branch() { git -C "$R" show-ref --verify --quiet "refs/heads/$1" || fail_msg "branch $1 missing"; }
 no_branch() { ! git -C "$R" show-ref --verify --quiet "refs/heads/$1" || fail_msg "branch $1 should be gone"; }
 sha_of() { git -C "$1" rev-parse HEAD; }
-gwt() { "$GWT" "$@"; }
+helpers() { "$BIN" "$@"; }
 
 # Fresh layout: $R = <repo>, $R/main = default worktree.
 setup_repo() {
-  gwt clone "file://$ORIGIN" repo >/dev/null 2>&1 || fail_msg "clone failed"
+  helpers clone "file://$ORIGIN" repo >/dev/null 2>&1 || fail_msg "clone failed"
   R="$PWD/repo"
 }
 
@@ -75,7 +75,7 @@ setup_repo() {
 
 test_clone_layout() {
   local out
-  out=$(gwt clone "file://$ORIGIN" repo 2>/dev/null)
+  out=$(helpers clone "file://$ORIGIN" repo 2>/dev/null)
   R="$PWD/repo"
   eq "$out" "$R/main"
   eq "$(git -C "$R/.git" config core.bare)" true
@@ -88,14 +88,14 @@ test_clone_layout() {
 test_clone_default_dir() {
   local out
   cp -r "$ORIGIN" proj.git
-  out=$(gwt clone "file://$PWD/proj.git" 2>/dev/null)
+  out=$(helpers clone "file://$PWD/proj.git" 2>/dev/null)
   eq "$out" "$PWD/proj/main"
 }
 
 test_fix() {
   git clone -q --bare "file://$ORIGIN" r2/.git 2>/dev/null
   cd r2
-  gwt fix 2>/dev/null
+  helpers fix 2>/dev/null
   eq "$(git config remote.origin.fetch)" '+refs/heads/*:refs/remotes/origin/*'
   eq "$(git symbolic-ref --short refs/remotes/origin/HEAD)" origin/main
   git rev-parse --verify -q origin/other >/dev/null || fail_msg "origin/other missing"
@@ -107,7 +107,7 @@ test_add_new_branch() {
   setup_repo
   cd "$R"
   local out
-  out=$(gwt add feat/x 2>/dev/null)
+  out=$(helpers add feat/x 2>/dev/null)
   eq "$out" "$R/feat-x"
   eq "$(git -C "$R/feat-x" branch --show-current)" feat/x
   eq "$(sha_of "$R/feat-x")" "$(origin_sha main)"
@@ -117,7 +117,7 @@ test_add_new_branch() {
 test_add_remote_branch() {
   setup_repo
   cd "$R"
-  gwt add feature/remote >/dev/null 2>&1
+  helpers add feature/remote >/dev/null 2>&1
   exists "$R/feature-remote"
   eq "$(sha_of "$R/feature-remote")" "$(origin_sha feature/remote)"
   eq "$(git -C "$R" rev-parse --abbrev-ref 'feature/remote@{upstream}')" origin/feature/remote
@@ -126,25 +126,25 @@ test_add_remote_branch() {
 test_add_local_branch_wins() {
   cp -r "$ORIGIN" origin2
   git -C origin2 branch -q loc main   # remote "loc" at main; local must win
-  gwt clone "file://$PWD/origin2" repo >/dev/null 2>&1
+  helpers clone "file://$PWD/origin2" repo >/dev/null 2>&1
   R="$PWD/repo"
   cd "$R"
   git branch -q -f loc origin/other
-  gwt add loc >/dev/null 2>&1
+  helpers add loc >/dev/null 2>&1
   eq "$(sha_of "$R/loc")" "$(origin_sha other)"
 }
 
 test_add_base_override() {
   setup_repo
   cd "$R"
-  gwt add feat/y origin/other >/dev/null 2>&1
+  helpers add feat/y origin/other >/dev/null 2>&1
   eq "$(sha_of "$R/feat-y")" "$(origin_sha other)"
 }
 
 test_add_bad_base() {
   setup_repo
   cd "$R"
-  ! gwt add feat/z origin/nope >/dev/null 2>&1 || fail_msg "should fail"
+  ! helpers add feat/z origin/nope >/dev/null 2>&1 || fail_msg "should fail"
   absent "$R/feat-z"
 }
 
@@ -152,14 +152,14 @@ test_add_existing_path() {
   setup_repo
   cd "$R"
   mkdir "$R/feat-x"
-  ! gwt add feat/x >/dev/null 2>&1 || fail_msg "should fail"
+  ! helpers add feat/x >/dev/null 2>&1 || fail_msg "should fail"
   no_branch feat/x
 }
 
 test_add_from_inside_worktree() {
   setup_repo
   cd "$R/main"
-  eq "$(gwt add x 2>/dev/null)" "$R/x"
+  eq "$(helpers add x 2>/dev/null)" "$R/x"
 }
 
 test_add_setup_script() {
@@ -171,7 +171,7 @@ echo "noise on stdout"
 printf '%s|%s|%s\n' "$PWD" "$1" "$2" > "$PWD/setup.log"
 EOF
   chmod +x "$R/.worktree-setup"
-  eq "$(gwt add feat/s 2>/dev/null)" "$R/feat-s"
+  eq "$(helpers add feat/s 2>/dev/null)" "$R/feat-s"
   eq "$(cat "$R/feat-s/setup.log")" "$R/feat-s|feat/s|$R/main"
 }
 
@@ -181,7 +181,7 @@ test_add_setup_failure() {
   printf '#!/bin/sh\nexit 3\n' > "$R/.worktree-setup"
   chmod +x "$R/.worktree-setup"
   local out rc=0
-  out=$(gwt add feat/f 2>/dev/null) || rc=$?
+  out=$(helpers add feat/f 2>/dev/null) || rc=$?
   eq "$rc" 1
   eq "$out" "$R/feat-f"
   exists "$R/feat-f"
@@ -190,14 +190,14 @@ test_add_setup_failure() {
 test_add_pr_same_repo() {
   setup_repo
   cd "$R"
-  eq "$(GH_OUT=$'feature/remote\tfalse\tme\t3' gwt add '#3' 2>/dev/null)" "$R/feature-remote"
+  eq "$(GH_OUT=$'feature/remote\tfalse\tme\t3' helpers add '#3' 2>/dev/null)" "$R/feature-remote"
   eq "$(git -C "$R" rev-parse --abbrev-ref 'feature/remote@{upstream}')" origin/feature/remote
 }
 
 test_add_pr_fork() {
   setup_repo
   cd "$R"
-  eq "$(GH_OUT=$'main\ttrue\talice\t7' gwt add https://github.com/o/r/pull/7 2>/dev/null)" "$R/alice-main"
+  eq "$(GH_OUT=$'main\ttrue\talice\t7' helpers add https://github.com/o/r/pull/7 2>/dev/null)" "$R/alice-main"
   eq "$(git -C "$R/alice-main" branch --show-current)" alice/main
   eq "$(sha_of "$R/alice-main")" "$(origin_sha refs/pull/7/head)"
 }
@@ -205,17 +205,17 @@ test_add_pr_fork() {
 test_add_bare_number_is_branch() {
   setup_repo
   cd "$R"
-  eq "$(gwt add 123 2>/dev/null)" "$R/123"
+  eq "$(helpers add 123 2>/dev/null)" "$R/123"
   has_branch 123
 }
 
 test_is_pr() {
-  gwt _is-pr '#12' || fail_msg "#12"
-  gwt _is-pr https://github.com/o/r/pull/12 || fail_msg url
-  gwt _is-pr https://github.com/o/r/pull/12/files || fail_msg url/files
-  ! gwt _is-pr 12 || fail_msg "bare number"
-  ! gwt _is-pr feat/x || fail_msg branch
-  ! gwt _is-pr https://github.com/o/r/pull/abc || fail_msg "non-numeric"
+  helpers _is-pr '#12' || fail_msg "#12"
+  helpers _is-pr https://github.com/o/r/pull/12 || fail_msg url
+  helpers _is-pr https://github.com/o/r/pull/12/files || fail_msg url/files
+  ! helpers _is-pr 12 || fail_msg "bare number"
+  ! helpers _is-pr feat/x || fail_msg branch
+  ! helpers _is-pr https://github.com/o/r/pull/abc || fail_msg "non-numeric"
 }
 
 # --- co --------------------------------------------------------------------
@@ -223,14 +223,14 @@ test_is_pr() {
 test_co_arg() {
   setup_repo
   cd "$R/main"
-  gwt co other >/dev/null 2>&1
+  helpers co other >/dev/null 2>&1
   eq "$(git branch --show-current)" other
 }
 
 test_co_pr_fork() {
   setup_repo
   cd "$R/main"
-  GH_OUT=$'main\ttrue\talice\t7' gwt co '#7' >/dev/null 2>&1
+  GH_OUT=$'main\ttrue\talice\t7' helpers co '#7' >/dev/null 2>&1
   eq "$(git branch --show-current)" alice/main
 }
 
@@ -238,7 +238,7 @@ test_co_picker() {
   setup_repo
   cd "$R/main"
   git branch -q loc origin/main
-  FZF_PICK=$'^feature/remote\t' gwt co >/dev/null 2>&1
+  FZF_PICK=$'^feature/remote\t' helpers co >/dev/null 2>&1
   eq "$(git branch --show-current)" feature/remote
   eq "$(cut -f1 "$TMP/fzf_in" | head -2 | tr '\n' ' ')" "loc main "
   grep -q $'^other\torigin/other\t.*(origin)' "$TMP/fzf_in" || fail_msg "remote row"
@@ -250,8 +250,8 @@ test_co_picker() {
 test_rm_deletes_branch() {
   setup_repo
   cd "$R"
-  gwt add feat/x >/dev/null 2>&1
-  gwt rm feat-x 2>/dev/null
+  helpers add feat/x >/dev/null 2>&1
+  helpers rm feat-x 2>/dev/null
   absent "$R/feat-x"
   no_branch feat/x
 }
@@ -259,8 +259,8 @@ test_rm_deletes_branch() {
 test_rm_keep() {
   setup_repo
   cd "$R"
-  gwt add feat/x >/dev/null 2>&1
-  gwt rm -k feat-x 2>/dev/null
+  helpers add feat/x >/dev/null 2>&1
+  helpers rm -k feat-x 2>/dev/null
   absent "$R/feat-x"
   has_branch feat/x
 }
@@ -268,14 +268,14 @@ test_rm_keep() {
 dirty_pair() {
   setup_repo
   cd "$R"
-  gwt add feat/d >/dev/null 2>&1
-  gwt add feat/c >/dev/null 2>&1
+  helpers add feat/d >/dev/null 2>&1
+  helpers add feat/c >/dev/null 2>&1
   echo junk > "$R/feat-d/junk"
 }
 
 test_rm_dirty_declined() {
   dirty_pair
-  echo n | gwt rm feat-d feat-c 2>/dev/null || true
+  echo n | helpers rm feat-d feat-c 2>/dev/null || true
   exists "$R/feat-d"
   has_branch feat/d
   absent "$R/feat-c"
@@ -284,7 +284,7 @@ test_rm_dirty_declined() {
 
 test_rm_dirty_accepted() {
   dirty_pair
-  echo y | gwt rm feat-d feat-c 2>/dev/null
+  echo y | helpers rm feat-d feat-c 2>/dev/null
   absent "$R/feat-d"
   absent "$R/feat-c"
   no_branch feat/d
@@ -294,13 +294,13 @@ test_rm_dirty_prompt_text() {
   dirty_pair
   echo junk > "$R/feat-c/junk"
   local msg
-  msg=$(echo n | gwt rm feat-d feat-c 2>&1 >/dev/null) || true
+  msg=$(echo n | helpers rm feat-d feat-c 2>&1 >/dev/null) || true
   [[ $msg == *"2 dirty worktrees (feat-d, feat-c). Force remove all? [y/N]"* ]] || fail_msg "prompt: $msg"
 }
 
 test_rm_force() {
   dirty_pair
-  gwt rm -f feat-d feat-c 2>/dev/null </dev/null
+  helpers rm -f feat-d feat-c 2>/dev/null </dev/null
   absent "$R/feat-d"
   absent "$R/feat-c"
 }
@@ -308,7 +308,7 @@ test_rm_force() {
 test_rm_default_branch_kept() {
   setup_repo
   cd "$R"
-  gwt rm main 2>/dev/null
+  helpers rm main 2>/dev/null
   absent "$R/main"
   has_branch main
 }
@@ -316,18 +316,18 @@ test_rm_default_branch_kept() {
 test_rm_by_path_from_inside() {
   setup_repo
   cd "$R"
-  gwt add feat/x >/dev/null 2>&1
+  helpers add feat/x >/dev/null 2>&1
   cd "$R/feat-x"
-  gwt rm . 2>/dev/null
+  helpers rm . 2>/dev/null
   absent "$R/feat-x"
 }
 
 test_rm_picker() {
   setup_repo
   cd "$R"
-  gwt add feat/x >/dev/null 2>&1
-  gwt add feat/y >/dev/null 2>&1
-  FZF_PICK='/feat-(x|y)'$'\t' gwt rm 2>/dev/null
+  helpers add feat/x >/dev/null 2>&1
+  helpers add feat/y >/dev/null 2>&1
+  FZF_PICK='/feat-(x|y)'$'\t' helpers rm 2>/dev/null
   absent "$R/feat-x"
   absent "$R/feat-y"
   exists "$R/main"
@@ -339,16 +339,16 @@ test_rm_picker() {
 
 test_bd() {
   cp -r "$ORIGIN" origin2
-  gwt clone "file://$PWD/origin2" repo >/dev/null 2>&1
+  helpers clone "file://$PWD/origin2" repo >/dev/null 2>&1
   R="$PWD/repo"
   cd "$R"
-  gwt add wtb >/dev/null 2>&1
+  helpers add wtb >/dev/null 2>&1
   git branch -q free origin/main
   git branch -q gonebr origin/other
   git branch -q -u origin/other gonebr >/dev/null
   git -C ../origin2 branch -qD other
   cd "$R/main"
-  FZF_PICK=$'^gonebr\t' gwt bd >/dev/null 2>&1
+  FZF_PICK=$'^gonebr\t' helpers bd >/dev/null 2>&1
   no_branch gonebr
   has_branch free
   eq "$(cut -f1 "$TMP/fzf_in" | tr '\n' ' ')" "gonebr free "
@@ -371,7 +371,7 @@ test_st_sections_and_counts() {
   printf '1\n2\n3\n' > new                   # untracked file: 3 lines
   mkdir dir && echo x > dir/a && printf 'y\nz\n' > dir/b   # untracked dir: 3 lines
   local out
-  out=$(gwt st)
+  out=$(helpers st)
   eq "$out" "Staged
   M  f     +2 -1
 
@@ -387,7 +387,7 @@ test_st_same_file_staged_and_unstaged() {
   st_repo
   echo x >> f && git add f && echo y >> f
   local out
-  out=$(gwt st)
+  out=$(helpers st)
   [[ $out == "Staged"*"M  f  +1 -0"*"Unstaged"*"M  f  +1 -0" ]] || fail_msg "$out"
 }
 
@@ -396,7 +396,7 @@ test_st_rename_and_binary() {
   git mv f h
   printf '\0\1x' > bin && git add bin
   local out
-  out=$(gwt st)
+  out=$(helpers st)
   [[ $out == *"R  f -> h  +0 -0"* ]] || fail_msg "rename: $out"
   [[ $out == *"A  bin     binary"* ]] || fail_msg "binary: $out"
 }
@@ -406,13 +406,13 @@ test_st_deleted() {
   git rm -q g
   rm f
   local out
-  out=$(gwt st)
+  out=$(helpers st)
   [[ $out == "Staged"*"D  g  +0 -1"*"Unstaged"*"D  f  +0 -2" ]] || fail_msg "$out"
 }
 
 test_st_clean_prints_nothing() {
   st_repo
-  eq "$(gwt st)" ""
+  eq "$(helpers st)" ""
 }
 
 test_st_from_subdir_shows_whole_repo() {
@@ -420,14 +420,14 @@ test_st_from_subdir_shows_whole_repo() {
   mkdir sub && echo x > sub/x && echo y > top
   cd sub
   local out
-  out=$(gwt st)
+  out=$(helpers st)
   [[ $out == *"sub/"* && $out == *"top"* ]] || fail_msg "$out"
 }
 
 test_st_unborn() {
   git init -q s && cd s
   echo x > f && git add f
-  eq "$(gwt st)" "Staged
+  eq "$(helpers st)" "Staged
   A  f  +1 -0"
 }
 
@@ -437,7 +437,7 @@ test_st_unmerged() {
   git checkout -q main && echo main > g && git commit -qam main
   git merge -q side >/dev/null 2>&1 || true
   echo x >> f
-  eq "$(gwt st)" "Unstaged
+  eq "$(helpers st)" "Unstaged
   M  f  +1 -0
 
 Unmerged
@@ -453,7 +453,7 @@ test_st_conflict_kinds() {
   echo main > m && echo main > d && echo main > new && git add new && git commit -qam main
   git merge -q side >/dev/null 2>&1 || true
   local out
-  out=$(gwt st)
+  out=$(helpers st)
   [[ $out == *"U  d    deleted by them"* ]] || fail_msg "deleted by them: $out"
   [[ $out == *"U  m    both modified"* ]] || fail_msg "both modified: $out"
   [[ $out == *"U  new  both added"* ]] || fail_msg "both added: $out"
@@ -462,7 +462,7 @@ test_st_conflict_kinds() {
 test_st_no_color_when_piped() {
   st_repo
   echo x >> f
-  [[ $(gwt st) != *$'\e'* ]] || fail_msg "colors in piped output"
+  [[ $(helpers st) != *$'\e'* ]] || fail_msg "colors in piped output"
 }
 
 # --- previews / completion -------------------------------------------------
@@ -471,16 +471,16 @@ test_preview_branch() {
   setup_repo
   cd "$R"
   local out
-  out=$(gwt _preview-branch origin/other other)
+  out=$(helpers _preview-branch origin/other other)
   [[ $out == *'↑1'*'↓0'* ]] || fail_msg "ahead/behind: $out"
-  out=$(gwt _preview-branch main)
+  out=$(helpers _preview-branch main)
   [[ $out == *"worktree:"*"$R/main"* ]] || fail_msg "worktree line: $out"
 }
 
 test_preview_cmd_runs() {
   setup_repo
   cd "$R"
-  FZF_PICK=x gwt co >/dev/null 2>&1 || true
+  FZF_PICK=x helpers co >/dev/null 2>&1 || true
   local cmd
   cmd=$(sed -n 's/.*--preview=\(.*\)$/\1/p' "$TMP/fzf_args")
   cmd=${cmd//\{2\}/origin/other}
@@ -491,10 +491,10 @@ test_preview_cmd_runs() {
 test_complete() {
   setup_repo
   cd "$R"
-  gwt add feat/x >/dev/null 2>&1
-  [[ $(gwt _complete branches) == *feature/remote* ]] || fail_msg branches
-  ! gwt _complete branches | grep -qx HEAD || fail_msg "HEAD listed"
-  eq "$(gwt _complete worktrees | tr '\n' ' ')" "feat-x main "
+  helpers add feat/x >/dev/null 2>&1
+  [[ $(helpers _complete branches) == *feature/remote* ]] || fail_msg branches
+  ! helpers _complete branches | grep -qx HEAD || fail_msg "HEAD listed"
+  eq "$(helpers _complete worktrees | tr '\n' ' ')" "feat-x main "
 }
 
 # --- wrappers --------------------------------------------------------------
@@ -504,7 +504,7 @@ test_wrapper_zsh() {
   setup_repo
   cd "$R"
   zsh -fc '
-    source "$1/gwt.zsh"
+    source "$1/git-helpers.zsh"
     cd "$2" && gwa feat/w >/dev/null 2>&1
     cd "$2/feat-w" && gwr feat-w 2>/dev/null
     print -rn -- "$PWD|$(whence -w gco)"' _ "$ROOT" "$R" > out

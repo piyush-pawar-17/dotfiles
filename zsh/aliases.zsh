@@ -15,7 +15,3 @@ function take {
 	mkdir -p $1
 	cd $1
 }
-
-# Git (worktree/branch helpers, gss, gl/glc/gpc: git-helpers/gwt.zsh)
-alias glo="git log --oneline --pretty=format:'%C(bold yellow)%h%C(reset)%C(reset)%C(auto)%d%C(reset) - %C(white)%s%C(reset) %C(dim white)- %an (%ar)'"
-alias gsp='git reflog | grep ".*checkout: moving from.*to.*$(git branch --show-current)" | tail -n1 | sed "s/.*checkout: moving from \(.*\) to.*/\1/"'

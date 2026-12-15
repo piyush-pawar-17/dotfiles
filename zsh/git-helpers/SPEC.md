@@ -1,6 +1,6 @@
-# gwt — spec
+# git-helpers — spec
 
-A bash executable (`gwt`) with subcommands, plus a thin zsh wrapper file that
+A bash executable (`git-helpers.sh`) with subcommands, plus a thin zsh wrapper file that
 gives it short command names, for a bare-repo + flat-worktree layout. Plain
 `git` is never wrapped or changed.
 
@@ -19,16 +19,16 @@ The pain points this addresses:
 
 ## Form
 
-- `gwt.sh`: a bash executable holding all the logic, with subcommands
+- `git-helpers.sh`: a bash executable holding all the logic, with subcommands
   `add`, `rm`, `co`, `bd`, `st`, `clone`, `fix`, `root`. Written for bash 3.2 (stock
   macOS): no associative arrays, no `mapfile`. No build step. Not put on
-  `PATH`: the wrapper calls the `gwt.sh` next to it by path.
-- `gwt.zsh`: sourced from `.zshrc` after `compinit`. Defines the short
-  commands as functions (`gwa`=`gwt add`, `gwr`=`gwt rm`, `gco`=`gwt co`,
-  `gbd`=`gwt bd`, `gss`=`gwt st`, `gclone`=`gwt clone`, `gfix`=`gwt fix`), the pull/push
+  `PATH`: the wrapper calls the `git-helpers.sh` next to it by path.
+- `git-helpers.zsh`: sourced from `.zshrc` after `compinit`. Defines the short
+  commands as functions (`gwa`=`add`, `gwr`=`rm`, `gco`=`co`,
+  `gbd`=`bd`, `gss`=`st`, `gclone`=`clone`, `gfix`=`fix`), the pull/push
   aliases, and completion.
-  `GWT_BIN` overrides the binary path.
-- No bash wrapper for now; `gwt.sh` itself does not depend on the user's shell.
+  `GIT_HELPERS_BIN` overrides the script path.
+- No bash wrapper for now; `git-helpers.sh` itself does not depend on the user's shell.
 - Same files on the personal and work machines. Nothing machine-specific;
   per-repo behavior comes from per-repo files only.
 - Dependencies: `git`, `fzf`, `gh` (only for PR input).
@@ -90,7 +90,7 @@ user's shell, except the `gwr` wrapper as noted below.
   prompt for all of them:
   `2 dirty worktrees (feat-x, fix-y). Force remove all? [y/N]`.
   No → only the dirty ones are skipped. With `-f` → no prompt, force remove.
-- `gwt rm` works from `<repo>`. If the shell's current folder was removed, the
+- `git-helpers.sh rm` works from `<repo>`. If the shell's current folder was removed, the
   `gwr` wrapper `cd`s it to `<repo>` afterwards (an executable can't change its
   caller's folder).
 - After removing, delete each worktree's branch with `git branch -D`, unless `-k`.
@@ -177,21 +177,25 @@ Runs `gclone` steps 2–4 on the current repo. Fixes the missing `origin/*` refs
 (the likely cause of pain 8). It does not delete existing local branches, since
 some may hold work.
 
-### Pull/push helpers
+### Plain git aliases
 
-Kept as before, except `gpc` sets the upstream:
+The user's other git aliases live here too, so all git shortcuts are in one
+place. Kept as before, except `gpc` sets the upstream:
 
 ```zsh
 alias gl='git pull origin'
 alias glc='git pull origin $(git branch --show-current)'
 alias gpc='git push -u origin $(git branch --show-current)'
+alias glo="git log --oneline --pretty=format:'%C(bold yellow)%h%C(reset)%C(reset)%C(auto)%d%C(reset) - %C(white)%s%C(reset) %C(dim white)- %an (%ar)'"
 ```
+
+- `glo`: one-line log with hash, refs, subject, author and age.
 
 ## Completion
 
 zsh `compdef`: branches for `gwa` and `gco`; refs for `gwa`'s base; worktree
 folders and the `-k`/`-f` flags for `gwr`. Data comes from
-`gwt.sh _complete <branches|refs|worktrees>`.
+`git-helpers.sh _complete <branches|refs|worktrees>`.
 
 ## Hidden subcommands
 

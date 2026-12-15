@@ -1,10 +1,10 @@
-# gwt
+# git-helpers
 
 Git helpers for a bare repo at `<repo>/.git` with flat worktrees at
 `<repo>/<branch with / replaced by ->`.
 
-- `gwt.sh`: bash executable with all the logic (bash 3.2+, so stock macOS works).
-- `gwt.zsh`: short commands and completion for zsh.
+- `git-helpers.sh`: bash executable with all the logic (bash 3.2+, so stock macOS works).
+- `git-helpers.zsh`: short commands and completion for zsh.
 
 Needs `git`, `fzf`, and `gh` (for PR input).
 
@@ -13,21 +13,22 @@ Needs `git`, `fzf`, and `gh` (for PR input).
 Already wired up: `zsh/.zshrc` sources it after `compinit`:
 
 ```zsh
-source ${ZDOTDIR}/git-helpers/gwt.zsh
+source ${ZDOTDIR}/git-helpers/git-helpers.zsh
 ```
 
 ## Commands
 
-| Short | Full | What it does |
-| --- | --- | --- |
-| `gclone <url> [dir]` | `gwt clone` | Bare clone into `<dir>/.git`, add the default branch's worktree |
-| `gfix` | `gwt fix` | Make an existing bare clone fetch `origin/*` and set `origin/HEAD` |
-| `gwa <branch \| #PR \| PR-URL> [base]` | `gwt add` | Add a worktree; prints its path |
-| `gwr [-k] [-f] [worktree...]` | `gwt rm` | Remove worktrees (picker if none given) and their branches |
-| `gco [branch \| #PR \| PR-URL]` | `gwt co` | Checkout, or pick a branch |
-| `gbd` | `gwt bd` | Pick branches to delete; `[gone]` ones preselected |
-| `gss` | `gwt st` | Short status split into staged / unstaged / untracked, with `+added -removed` lines |
-| `gl`, `glc`, `gpc` | | Pull / pull current / push current (`-u`) |
+| Command | What it does |
+| --- | --- |
+| `gclone <url> [dir]` | Bare clone into `<dir>/.git`, add the default branch's worktree |
+| `gfix` | Make an existing bare clone fetch `origin/*` and set `origin/HEAD` |
+| `gwa <branch \| #PR \| PR-URL> [base]` | Add a worktree; prints its path |
+| `gwr [-k] [-f] [worktree...]` | Remove worktrees (picker if none given) and their branches |
+| `gco [branch \| #PR \| PR-URL]` | Checkout, or pick a branch |
+| `gbd` | Pick branches to delete; `[gone]` ones preselected |
+| `gss` | Short status split into staged / unstaged / untracked, with `+added -removed` lines |
+| `gl`, `glc`, `gpc` | Pull / pull current / push current (`-u`) |
+| `glo` | One-line log with refs, author and age |
 
 `gwa` uses a local branch if one exists, else tracks `origin/<branch>`, else
 branches from `[base]` (default `origin/HEAD`). `cd "$(gwa feat/x)"` to jump in.
