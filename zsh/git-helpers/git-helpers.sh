@@ -113,6 +113,9 @@ pr_branch() {
   fi
 }
 
+# fzf inline below the prompt (not fullscreen), as tall as half the terminal.
+picker() { fzf --height=50% --min-height=15 "$@"; }
+
 # fzf --preview command calling a hidden subcommand of this script.
 preview_cmd() {
   printf '%q %s' "$SELF" "$*"
@@ -261,7 +264,7 @@ cmd_rm() {
       if [[ -n $b ]]; then shown="$GREEN$b$RESET"; else shown="${YELLOW}detached$RESET"; fi
       rows+=$(printf '%s\t%s%-*s%s  (%s)' "$p" "$BLUE" "$width" "${p##*/}" "$RESET" "$shown")$NL
     done
-    picked=$(printf '%s' "$rows" | fzf -m --ansi --delimiter="$TAB" --with-nth=2.. \
+    picked=$(printf '%s' "$rows" | picker -m --ansi --delimiter="$TAB" --with-nth=2.. \
       --prompt='remove> ' --preview="$(preview_cmd _preview-worktree '{1}')") || return 1
     while IFS= read -r line; do
       [[ -n $line ]] && targets+=("${line%%$TAB*}")
@@ -350,7 +353,7 @@ cmd_co() {
 
   if [[ -z $rows ]]; then err "no branches"; return 1; fi
   local picked
-  picked=$(printf '%s' "$rows" | fzf --ansi --delimiter="$TAB" --with-nth=3 \
+  picked=$(printf '%s' "$rows" | picker --ansi --delimiter="$TAB" --with-nth=3 \
     --prompt='checkout> ' --preview="$(preview_cmd _preview-branch '{2}' '{1}')") || return 1
   git checkout "${picked%%$TAB*}"
 }
@@ -358,40 +361,88 @@ cmd_co() {
 # ---------------------------------------------------------------------------
 # bd — pick branches to delete; [gone] ones listed first and preselected
 # ---------------------------------------------------------------------------
+#
+# The list opens at once from local refs. On its first load fzf preselects the
+# [gone] rows and starts `git fetch --prune` (_bd-rows fetch) through
+# reload-sync, which swaps the list in only when the fetch is done. Selections
+# carry over by branch name (--id-nth=1). The second load selects branches that
+# the fetch turned [gone]. A state file tells the two loads apart.
 
-cmd_bd() {
-  git fetch --prune origin >&2 || err "fetch failed; using local refs"
-
-  local current default p b name track in_wt=$NL
+# bd_rows: one "<name>\t<shown>" row per deletable branch, [gone] ones first.
+bd_rows() {
+  local current default p b name track in_wt=$NL gone="" rest=""
   current=$(git branch --show-current 2>/dev/null)
   default=$(default_branch 2>/dev/null)
   while IFS=$TAB read -r p b; do [[ -n $b ]] && in_wt+="$b$NL"; done < <(worktrees)
-
-  local gone="" rest="" ngone=0
   while IFS=$TAB read -r name track; do
     [[ $name == "$current" || $name == "$default" || $in_wt == *"$NL$name$NL"* ]] && continue
     if [[ $track == '[gone]' ]]; then
       gone+="$name$TAB$name $RED[gone]$RESET$NL"
-      ngone=$((ngone + 1))
     else
       rest+="$name$TAB$name$NL"
     fi
   done < <(git for-each-ref --format='%(refname:short)%09%(upstream:track)' refs/heads)
+  printf '%s' "$gone$rest"
+}
 
-  if [[ -z $gone$rest ]]; then err "no branches to delete"; return 1; fi
-
-  # Preselect the [gone] rows (listed first): toggle+down once per row.
-  local -a bind=()
-  if [[ $ngone -gt 0 ]]; then
-    local action="" i
-    for ((i = 0; i < ngone; i++)); do action+="toggle+down+"; done
-    bind=(--bind "load:${action}first")
+# _bd-rows [fetch <state>]: the rows, after a prune fetch if asked. A failed
+# fetch is noted in <state> for the load handler.
+cmd_bd_rows() {
+  if [[ ${1:-} == fetch ]]; then
+    git fetch --prune --quiet origin >/dev/null 2>&1 || echo fetch-failed >>"$2"
   fi
+  bd_rows
+}
 
-  local picked line
+# _bd-load <state>: fzf actions for a load event (see above).
+cmd_bd_load() {
+  local state=$1 rows line name i=0 acts=""
+  rows=$(bd_rows)
+  if [[ ! -s $state ]]; then
+    # First load: preselect [gone] rows, record them, then fetch.
+    printf 'loaded\n' >"$state"
+    while IFS= read -r line; do
+      [[ $line == *'[gone]'* ]] || break
+      acts+="toggle+down+"
+      printf 'gone %s\n' "${line%%$TAB*}" >>"$state"
+    done <<<"$rows"
+    printf '%sfirst+reload-sync:%s' "$acts" "$(preview_cmd _bd-rows fetch "$(printf '%q' "$state")")"
+    return
+  fi
+  # After the fetch: select rows that became [gone], by position, only while
+  # the list is unfiltered (positions are list positions). Keep the cursor.
+  if [[ -z ${FZF_QUERY:-} ]]; then
+    while IFS= read -r line; do
+      i=$((i + 1))
+      [[ $line == *'[gone]'* ]] || break
+      name=${line%%$TAB*}
+      grep -qxF "gone $name" "$state" || acts+="pos($i)+select+"
+    done <<<"$rows"
+    [[ -n $acts ]] && acts+="pos(${FZF_POS:-1})+"
+  fi
+  if grep -qx fetch-failed "$state"; then
+    printf '%schange-header(fetch failed; using local refs)' "$acts"
+  else
+    printf '%schange-header()' "$acts"
+  fi
+}
+
+cmd_bd() {
+  local rows state picked line rc
+  rows=$(bd_rows)
+  if [[ -z $rows ]]; then err "no branches to delete"; return 1; fi
+
+  state=$(mktemp "${TMPDIR:-/tmp}/git-helpers-bd.XXXXXX") || return 1
+  : >"$state"
+  picked=$(printf '%s\n' "$rows" | picker -m --ansi --layout=reverse --delimiter="$TAB" --with-nth=2 \
+    --id-nth=1 --prompt='delete> ' --header='fetching origin…' \
+    --bind "load:transform:$(preview_cmd _bd-load "$(printf '%q' "$state")")" \
+    --preview="$(preview_cmd _preview-branch '{1}')")
+  rc=$?
+  rm -f "$state"
+  [[ $rc -eq 0 ]] || return 1
+
   local -a names=()
-  picked=$(printf '%s' "$gone$rest" | fzf -m --ansi --layout=reverse --delimiter="$TAB" --with-nth=2 \
-    --prompt='delete> ' "${bind[@]}" --preview="$(preview_cmd _preview-branch '{1}')") || return 1
   while IFS= read -r line; do
     [[ -n $line ]] && names+=("${line%%$TAB*}")
   done <<<"$picked"
@@ -605,6 +656,8 @@ main() {
     root) repo_root ;;
     _preview-branch) cmd_preview_branch "$@" ;;
     _preview-worktree) cmd_preview_worktree "$@" ;;
+    _bd-rows) cmd_bd_rows "$@" ;;
+    _bd-load) cmd_bd_load "$@" ;;
     _complete) cmd_complete "$@" ;;
     _is-pr) is_pr "$@" ;;
     ''|-h|--help|help) usage ;;

@@ -113,11 +113,16 @@ user's shell, except the `gwr` wrapper as noted below.
 
 ### `gbd` — delete branches
 
-1. `git fetch --prune origin`.
-2. fzf multi-select of local branches, excluding: the current branch, the default
-   branch, and any branch checked out in a worktree.
-3. Branches whose upstream is gone are listed first with a red `[gone]` tag and
+1. fzf multi-select of local branches, built from local refs so it opens at
+   once. Excluded: the current branch, the default branch, and any branch
+   checked out in a worktree.
+2. Branches whose upstream is gone are listed first with a red `[gone]` tag and
    preselected.
+3. While the list is open, `git fetch --prune origin` runs (header:
+   `fetching origin…`). When it finishes, the list is reloaded: selections are
+   kept by branch name, and branches the fetch turned `[gone]` are selected too
+   (only while no query is typed, since rows are selected by position). If the
+   fetch fails, the header says so and the local list stays.
 4. Same preview as `gco`.
 5. Delete the selected branches with `git branch -D`.
 
@@ -221,8 +226,9 @@ and 5. Each test runs in its own folder with a throwaway local "origin". `fzf` a
   files, deletions, untracked files and folders, clean worktree, running from a
   subfolder, a repo with no commits, conflicts and their kinds, no colors when
   piped.
-- `gbd`: protected branches excluded, `[gone]` branches listed first and
-  preselected.
+- `gbd`: protected branches excluded, list built before any fetch, `[gone]`
+  branches listed first and preselected, branches the fetch turns `[gone]`
+  selected after it, fetch failure shown in the header.
 - `gclone` / `gfix`: layout, refspec, `origin/HEAD`, default directory name.
 - Previews and completion data.
 - Wrapper: zsh `gwr` moves out of a removed worktree; the short commands are

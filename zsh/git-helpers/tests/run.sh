@@ -348,12 +348,43 @@ test_bd() {
   git branch -q -u origin/other gonebr >/dev/null
   git -C ../origin2 branch -qD other
   cd "$R/main"
+  # The list opens from local refs, before any fetch: nothing is [gone] yet.
   FZF_PICK=$'^gonebr\t' helpers bd >/dev/null 2>&1
   no_branch gonebr
   has_branch free
-  eq "$(cut -f1 "$TMP/fzf_in" | tr '\n' ' ')" "gonebr free "
-  grep -q 'gonebr.*\[gone\]' "$TMP/fzf_in" || fail_msg "[gone] tag"
-  grep -q 'load:toggle+down+first' "$TMP/fzf_args" || fail_msg "preselect bind"
+  eq "$(cut -f1 "$TMP/fzf_in" | tr '\n' ' ')" "free gonebr "
+  ! grep -q '\[gone\]' "$TMP/fzf_in" || fail_msg "[gone] before fetch"
+  grep -q 'load:transform:.*_bd-load' "$TMP/fzf_args" || fail_msg "load bind"
+  grep -q -- '--id-nth=1' "$TMP/fzf_args" || fail_msg "id-nth"
+}
+
+# The load handler: first load preselects [gone] rows and starts the fetch;
+# the second selects rows the fetch turned [gone] and keeps the cursor.
+test_bd_load() {
+  cp -r "$ORIGIN" origin2
+  helpers clone "file://$PWD/origin2" repo >/dev/null 2>&1
+  R="$PWD/repo"
+  cd "$R/main"
+  git branch -q free origin/main
+  git branch -q old origin/feature/remote
+  git branch -q -u origin/feature/remote old >/dev/null
+  git branch -q gonebr origin/other
+  git branch -q -u origin/other gonebr >/dev/null
+  git -C ../../origin2 branch -qD feature/remote
+  git fetch -q --prune origin
+  git -C ../../origin2 branch -qD other
+  local state="$TMP/bd_state" out
+  : > "$state"
+  out=$(helpers _bd-load "$state")
+  [[ $out == 'toggle+down+first+reload-sync:'*'_bd-rows fetch '* ]] || fail_msg "first load: $out"
+  grep -qx 'gone old' "$state" || fail_msg "state records old"
+  out=$(helpers _bd-rows fetch "$state" | cut -f1 | tr '\n' ' ')
+  eq "$out" "gonebr old free "
+  eq "$(FZF_POS=3 helpers _bd-load "$state")" "pos(1)+select+pos(3)+change-header()"
+  eq "$(FZF_QUERY=x helpers _bd-load "$state")" "change-header()"
+  git remote set-url origin "file://$PWD/nope"
+  helpers _bd-rows fetch "$state" >/dev/null
+  eq "$(FZF_QUERY=x helpers _bd-load "$state")" "change-header(fetch failed; using local refs)"
 }
 
 # --- st --------------------------------------------------------------------
