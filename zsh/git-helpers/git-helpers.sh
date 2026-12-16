@@ -649,6 +649,13 @@ cmd_fix() {
 # st — short status with line counts, split into sections
 # ---------------------------------------------------------------------------
 
+# quiet_diff <git diff options ...>: git diff without the warning that it skipped
+# exhaustive rename detection on too many files. git status skips it silently.
+quiet_diff() {
+  { git diff "$@" 2>&1 ?&3 | grep -v -e 'exhaustive rename detection' -e 'diff.renameLimit' >&2; } 3>&1
+    return 0
+}
+
 # diff_rows <git diff options...>: one "letter\tpath\tadded\tremoved" line per
 # file. --name-status and --numstat list files in the same order, so they are
 # read side by side. Renames show as "old -> new".
@@ -667,14 +674,14 @@ diff_rows() {
     esac
     letters+=("$s")
     paths+=("$p")
-  done < <(git diff "$@" --name-status -z)
+  done < <(quiet_diff diff "$@" --name-status -z)
   while IFS= read -r -d '' line; do
     adds+=("${line%%$TAB*}")
     line=${line#*$TAB}
     dels+=("${line%%$TAB*}")
     # A rename's numstat entry has an empty path, then old and new.
     if [[ -z ${line#*$TAB} ]]; then IFS= read -r -d '' p; IFS= read -r -d '' p; fi
-  done < <(git diff "$@" --numstat -z)
+  done < <(quiet_diff diff "$@" --numstat -z)
   for ((i = 0; i < ${#letters[@]}; i++)); do
     printf '%s\t%s\t%s\t%s\n' "${letters[i]}" "${paths[i]}" "${adds[i]}" "${dels[i]}"
   done
@@ -736,7 +743,7 @@ cmd_st() {
   done < <(git ls-files --others --exclude-standard --directory --no-empty-directory -z)
 
   local all="$staged$NL$unstaged$NL$unmerged$untracked"
-  [[ -z ${all//$NL/} ]] && return 0
+  [[ -z $staged$unstaged$unmerged$untracked ]] && return 0
 
   # Colors only on a terminal.
   local c_head="" c_add="" c_del="" c_stage="" c_work="" c_dim="" c_off=""
