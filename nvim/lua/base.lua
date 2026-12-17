@@ -11,8 +11,15 @@ vim.filetype.add({
 	pattern = {
 		["docker%-compose[%w%.%-]*%.ya?ml"] = "yaml.docker-compose",
 		["compose[%w%.%-]*%.ya?ml"] = "yaml.docker-compose",
+		-- Neovim doesn't detect Caddyfiles on its own
+		[".*%.caddyfile"] = "caddy",
+		["Caddyfile%..*"] = "caddy",
 	},
+	filename = { Caddyfile = "caddy" },
 })
+
+-- Java .properties files (gradle.properties, local.properties) use the properties parser
+vim.treesitter.language.register("properties", "jproperties")
 
 -- Disable swap files
 vim.opt.swapfile = false

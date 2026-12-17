@@ -29,6 +29,13 @@ return {
 				markdown = { "prettier", "prettierd", stop_after_first = true },
 				dockerfile = { "dockerfmt" },
 				nginx = { "nginxfmt" },
+				kotlin = { "ktlint" },
+				yaml = { "prettierd", "prettier", stop_after_first = true },
+				toml = { "taplo" },
+				sh = { "shfmt" },
+				bash = { "shfmt" },
+				zsh = { "shfmt" },
+				-- XML has no entry: <leader>fd falls back to lemminx (LSP)
 			},
 			formatters = {
 				pg_format = {
@@ -54,6 +61,8 @@ return {
 			local lint = require("lint")
 			lint.linters_by_ft = {
 				dockerfile = { "hadolint" },
+				go = { "golangcilint" },
+				kotlin = { "ktlint" },
 			}
 
 			vim.api.nvim_create_autocmd({ "BufReadPost", "BufWritePost", "InsertLeave" }, {

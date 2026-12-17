@@ -133,9 +133,20 @@ return {
 				clangd = {},
 				dockerls = {},
 				docker_compose_language_service = {},
-				gopls = {},
+				gopls = {
+					settings = {
+						gopls = {
+							gofumpt = true,
+							staticcheck = true,
+							analyses = { unusedparams = true, shadow = true },
+						},
+					},
+				},
 				nginx_language_server = {},
 				sqls = {},
+				kotlin_lsp = {}, -- JetBrains Kotlin LSP (Kotlin + Gradle KTS); needs JDK 17+
+				lemminx = {}, -- XML: AndroidManifest.xml, res/ files
+				taplo = {}, -- TOML: Gradle version catalog (libs.versions.toml)
 			}
 
 			require("mason").setup()
@@ -151,6 +162,20 @@ return {
 				"hadolint", -- Dockerfile linter
 				"dockerfmt", -- Dockerfile formatter
 				"nginx-config-formatter", -- nginx formatter (nginxfmt)
+				-- Go
+				"goimports",
+				"gofumpt",
+				"golines",
+				"golangci-lint",
+				-- Kotlin
+				"ktlint",
+				-- SQL
+				"pgformatter", -- pg_format
+				-- Shell (bashls picks up shellcheck automatically)
+				"shellcheck",
+				"shfmt",
+				-- Markdown, YAML, JSON
+				"prettierd",
 			})
 
 			require("mason-tool-installer").setup({ ensure_installed = ensure_installed })
