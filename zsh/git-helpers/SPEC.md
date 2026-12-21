@@ -24,9 +24,9 @@ The pain points this addresses:
   macOS): no associative arrays, no `mapfile`. No build step. Not put on
   `PATH`: the wrapper calls the `git-helpers.sh` next to it by path.
 - `git-helpers.zsh`: sourced from `.zshrc` after `compinit`. Defines the short
-  commands as functions (`gwa`=`add`, `gwr`=`rm`, `gco`=`co`,
-  `gbd`=`bd`, `gss`=`st`, `gpr`=`pr`, `gclone`=`clone`, `gfix`=`fix`), the pull/push
-  aliases, and completion.
+  commands as functions (`gwa`=`add`, `gwr`=`rm`, `gco`=`co`, `gbd`=`bd`,
+  `gb`=`b`, `gss`=`st`, `gpr`=`pr`, `gclone`=`clone`, `gfix`=`fix`), the
+  pull/push aliases, and completion.
   `GIT_HELPERS_BIN` overrides the script path.
 - No bash wrapper for now; `git-helpers.sh` itself does not depend on the user's shell.
 - Same files on the personal and work machines. Nothing machine-specific;
@@ -138,6 +138,38 @@ user's shell, except the `gwr` wrapper as noted below.
 4. Same preview as `gco`.
 5. Delete the selected branches with `git branch -D`.
 
+### `gb [-o [branch]]` — local branches with changes and PRs
+
+```
+  branch          vs main  uncommitted  upstream  PR
+  feature/remote  +3 -0    +3 -0        ↑1        #5 open
+  loc
+* main
+  old             +1 -0                 gone      #9 merged
+```
+
+- A bold header row titles the columns (both counts are plain numbers), then
+  one row per local branch (`for-each-ref` order); current one marked `*` in
+  green. Columns, each left out (with its title) when no row has a value:
+  - `vs <default>`: `+added -removed` of the branch's commits vs `origin/HEAD`
+    (`git diff origin/HEAD...<branch>`, what a PR shows). Blank for the default
+    branch and branches with no changes.
+  - `uncommitted`: `+added -removed` in yellow, in the branch's worktree
+    (staged + unstaged vs `HEAD`, untracked files counted as added, as in
+    `gss`). Blank without a worktree or when clean.
+  - `upstream`: `↑ahead ↓behind` vs the upstream (local refs, no fetch), or red `gone`.
+  - `PR`: `#N <state>` from one `gh pr list --state all --limit 200` call.
+    States: `open` (green), `draft` (dim), `merged` (magenta), `closed` (red).
+    Fork PRs match `<owner>/<head>`, as `gwa` names them. A branch with several
+    PRs shows its open one, else the newest. No `gh`, or a failing one: no PR
+    column.
+- Colors only when stdout is a terminal.
+- `gb -o <branch>`: open that branch's PR in the browser (`gh pr view <N>
+  --web`) and print its URL; error if it has none.
+- `gb -o`: fzf picker of the rows that have a PR, the header row kept on top
+  (same preview as `gco`);
+  Enter opens the PR as above.
+
 ### `gpr [gh pr create flags]` — open or create the branch's PR
 
 1. Refuse on a detached HEAD or the default branch.
@@ -233,7 +265,8 @@ alias glo="git log --oneline --pretty=format:'%C(bold yellow)%h%C(reset)%C(reset
 
 ## Completion
 
-zsh `compdef`: branches for `gwa` and `gco`; refs for `gwa`'s base, and
+zsh `compdef`: branches for `gwa` and `gco`; local branches and `-o` for
+`gb`; refs for `gwa`'s base, and
 folders for its `-p`/`--path`; worktree
 folders and the `-k`/`-f` flags for `gwr`. Data comes from
 `git-helpers.sh _complete <branches|refs|worktrees>`.
@@ -273,6 +306,10 @@ and 5. Each test runs in its own folder with a throwaway local "origin". `fzf` a
   branches listed first and preselected, branches the fetch turns `[gone]`
   selected in place after it (the reload keeps the order), fetch failure
   shown in the header.
+- `gb`: header, columns and alignment, open PR preferred over an older one, merged
+  and `gone` rows, no colors when piped, no PR column without `gh`; `-o
+  <branch>` opens and prints the URL, errors without a PR, a branch without
+  `-o` is refused; `-o` picker lists only rows with PRs.
 - `gclone` / `gfix`: layout, refspec, `origin/HEAD`, default directory name.
 - Previews and completion data.
 - Wrapper: zsh `gwr` moves out of a removed worktree; the short commands are

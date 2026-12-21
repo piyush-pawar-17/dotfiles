@@ -4,7 +4,7 @@
 #   <repo>/.git          bare repo
 #   <repo>/<flat-name>   one worktree per branch ("/" in the branch name -> "-")
 #
-# Usage: git-helpers.sh <add|rm|co|bd|st|clone|fix|root> [args]. See SPEC.md.
+# Usage: git-helpers.sh <add|rm|co|bd|b|st|clone|fix|root> [args]. See SPEC.md.
 # Short shell commands (gwa, gwr, ...) live in git-helpers.zsh, which calls this file
 # by its path (it is not on PATH).
 #
@@ -28,6 +28,8 @@ usage: git-helpers.sh <command> [args]
   rm [-k] [-f] [worktree...]           remove worktrees and their branches
   co [branch | #PR | PR-URL]           checkout, or pick a branch
   bd                                   pick branches to delete
+  b [-o [branch]]                      local branches with line counts, ahead/behind
+                                       and PRs; -o opens a PR (picker if no branch)
   st                                   short status with line counts
   pr [gh pr create flags]              open the branch's PR, or push and create one
   clone <url> [dir]                    bare clone into <dir>/.git + default worktree
@@ -806,6 +808,231 @@ cmd_st() {
 }
 
 # ---------------------------------------------------------------------------
+# b — local branches with line counts, ahead/behind and PRs
+# ---------------------------------------------------------------------------
+#
+# Row fields are joined with $US (not tabs: read merges empty tab fields).
+
+US=$'\x1f'
+
+# gb_prs: "<local branch>\t<number>\t<state>" per branch with a PR, one gh call.
+# Fork PRs map to "<owner>/<head>" (as gwa names them). A branch with several
+# PRs gets its open one, else the newest. State: open, draft, merged, closed.
+# Prints nothing if gh is missing or fails.
+gb_prs() {
+  command -v gh >/dev/null 2>&1 || return 0
+  gh pr list --state all --limit 200 \
+    --json number,state,isDraft,isCrossRepository,headRepositoryOwner,headRefName \
+    -q '.[] | [(.number|tostring), .state, (.isDraft|tostring), (.isCrossRepository|tostring), .headRepositoryOwner.login, .headRefName] | @tsv' \
+    2>/dev/null | awk -F'\t' '
+      {
+        b = ($4 == "true") ? $5 "/" $6 : $6
+        s = tolower($2); if (s == "open" && $3 == "true") s = "draft"
+        live = (s == "open" || s == "draft")
+        if (!(b in num) || (live && !(b in open))) { num[b] = $1; st[b] = s }
+        if (live) open[b] = 1
+        if (!(b in order)) { order[b] = 1; keys[++n] = b }
+      }
+      END { for (i = 1; i <= n; i++) print keys[i] "\t" num[keys[i]] "\t" st[keys[i]] }'
+  return 0
+}
+
+# wt_counts <path>: "<added>\t<removed>" uncommitted lines in a worktree
+# (staged + unstaged vs HEAD, untracked files as added, as in gss).
+wt_counts() {
+  (
+    cd "$1" 2>/dev/null || exit 0
+    local a d n p
+    read -r a d < <({ git diff HEAD --numstat 2>/dev/null || git diff --cached --numstat; } |
+      awk '{ a += $1; d += $2 } END { print a + 0, d + 0 }')
+    while IFS= read -r -d '' p; do
+      n=$(untracked_lines "$p")
+      a=$((a + n))
+    done < <(git ls-files --others --exclude-standard --directory --no-empty-directory -z)
+    printf '%s\t%s\n' "$a" "$d"
+  )
+}
+
+# gb_rows: per local branch, fields joined by $US:
+# name current add del wadd wdel ahead behind gone pr state
+gb_rows() {
+  local current default base="" prs name track wt ad a d wa wd ahead behind gone pr st line
+  current=$(git branch --show-current 2>/dev/null)
+  default=$(default_branch 2>/dev/null)
+  git rev-parse --verify --quiet origin/HEAD >/dev/null && base=origin/HEAD
+  prs=$(gb_prs)
+  while IFS=$TAB read -r name track; do
+    a="" d="" wa="" wd="" ahead="" behind="" gone="" pr="" st=""
+    if [[ -n $base && $name != "$default" ]]; then
+      ad=$(git diff --numstat "$base...refs/heads/$name" -- 2>/dev/null |
+        awk '{ a += $1; d += $2 } END { if (NR) print a + 0, d + 0 }')
+      [[ -n $ad ]] && read -r a d <<<"$ad"
+    fi
+    if wt=$(worktree_of "$name"); then
+      IFS=$TAB read -r wa wd <<<"$(wt_counts "$wt")"
+      [[ ${wa:-0} == 0 && ${wd:-0} == 0 ]] && wa="" wd=""
+    fi
+    case $track in
+      gone) gone=1 ;;
+      *)
+        [[ $track =~ ahead\ ([0-9]+) ]] && ahead=${BASH_REMATCH[1]}
+        [[ $track =~ behind\ ([0-9]+) ]] && behind=${BASH_REMATCH[1]}
+        ;;
+    esac
+    if [[ -n $prs ]]; then
+      line=$(printf '%s\n' "$prs" | awk -F'\t' -v b="$name" '$1 == b { print $2 "\t" $3; exit }')
+      [[ -n $line ]] && IFS=$TAB read -r pr st <<<"$line"
+    fi
+    printf '%s\n' "$name$US$([[ $name == "$current" ]] && echo 1)$US$a$US$d$US$wa$US$wd$US$ahead$US$behind$US$gone$US$pr$US$st"
+  done < <(git for-each-ref --format='%(refname:short)%09%(upstream:track,nobracket)' refs/heads)
+}
+
+# pad <plain> <colored> <width> [r]: the colored text, padded to width by the
+# plain text's length (left-aligned, or right-aligned with r).
+pad() {
+  local n=$(($3 - ${#1}))
+  ((n < 0)) && n=0
+  if [[ ${4:-} == r ]]; then printf '%*s%s' "$n" '' "$2"; else printf '%s%*s' "$2" "$n" ''; fi
+}
+
+# gb_render <color 0|1> <base label> <rows>: a header row, then
+# "<name>\t<pr>\t<line>" per branch (the header's name and pr are empty).
+# Columns are aligned across rows and titled, since both line counts are
+# plain numbers; a column no branch has a value for is left out.
+gb_render() {
+  local c=$1 h_base=$2 rows=$3
+  local g="" r="" y="" m="" dm="" b="" off=""
+  [[ $c == 1 ]] && g=$GREEN r=$RED y=$YELLOW m=$'\e[35m' dm=$DIM b=$'\e[1m' off=$RESET
+  local h_name=branch h_wt=uncommitted h_ab=upstream h_pr=PR
+  local name cur a d wa wd ahead behind gone pr st s
+  # Number widths ("+N" / "-N") for both count columns, then column widths.
+  local w_n=${#h_name} w_a=0 w_d=0 w_wa=0 w_wd=0 w_ab=0 w_pr=0 c_base=0 c_wt=0
+  while IFS=$US read -r name cur a d wa wd ahead behind gone pr st; do
+    [[ -z $name ]] && continue
+    ((${#name} > w_n)) && w_n=${#name}
+    [[ -n $a ]] && { ((${#a} + 1 > w_a)) && w_a=$((${#a} + 1)); ((${#d} + 1 > w_d)) && w_d=$((${#d} + 1)); }
+    [[ -n $wa ]] && { ((${#wa} + 1 > w_wa)) && w_wa=$((${#wa} + 1)); ((${#wd} + 1 > w_wd)) && w_wd=$((${#wd} + 1)); }
+    s=$(gb_ab "$ahead" "$behind" "$gone"); ((${#s} > w_ab)) && w_ab=${#s}
+    [[ -n $pr ]] && w_pr=1
+  done <<<"$rows"
+  ((w_a > 0)) && { c_base=$((w_a + 1 + w_d)); ((${#h_base} > c_base)) && c_base=${#h_base}; }
+  ((w_wa > 0)) && { c_wt=$((w_wa + 1 + w_wd)); ((${#h_wt} > c_wt)) && c_wt=${#h_wt}; }
+  ((w_ab > 0 && ${#h_ab} > w_ab)) && w_ab=${#h_ab}
+
+  # counts <add> <del> <w add> <w del> <column width> <add color>
+  counts() {
+    if [[ -n $1 ]]; then
+      pad "+$1" "$6+$1$off" "$3" r
+      printf ' '
+      pad "-$2" "$r-$2$off" "$4" r
+      fill $(($5 - $3 - 1 - $4))
+    else
+      fill "$5"
+    fi
+  }
+
+  # The header.
+  local out="  $(pad "$h_name" "$b$h_name$off" "$w_n")"
+  ((c_base > 0)) && out+="  $(pad "$h_base" "$b$h_base$off" "$c_base")"
+  ((c_wt > 0)) && out+="  $(pad "$h_wt" "$b$h_wt$off" "$c_wt")"
+  ((w_ab > 0)) && out+="  $(pad "$h_ab" "$b$h_ab$off" "$w_ab")"
+  ((w_pr > 0)) && out+="  $b$h_pr$off"
+  while [[ $out == *' ' ]]; do out=${out% }; done
+  printf '\t\t%s\n' "$out"
+
+  local plain col
+  while IFS=$US read -r name cur a d wa wd ahead behind gone pr st; do
+    [[ -z $name ]] && continue
+    if [[ -n $cur ]]; then out=$(pad "* $name" "$g* $name$off" $((w_n + 2))); else out="  $(pad "$name" "$name" "$w_n")"; fi
+    ((c_base > 0)) && out+="  $(counts "$a" "$d" "$w_a" "$w_d" "$c_base" "$g")"
+    ((c_wt > 0)) && out+="  $(counts "$wa" "$wd" "$w_wa" "$w_wd" "$c_wt" "$y")"
+    if ((w_ab > 0)); then
+      plain=$(gb_ab "$ahead" "$behind" "$gone")
+      if [[ -n $gone ]]; then
+        col="$r$plain$off"
+      else
+        col=""
+        [[ -n $ahead ]] && col="$g↑$ahead$off"
+        [[ -n $behind ]] && col+="${col:+ }$r↓$behind$off"
+      fi
+      out+="  $(pad "$plain" "$col" "$w_ab")"
+    fi
+    if [[ -n $pr ]]; then
+      case $st in
+        open) col=$g ;; draft) col=$dm ;; merged) col=$m ;; *) col=$r ;;
+      esac
+      out+="  $col#$pr $st$off"
+    fi
+    # Drop trailing padding.
+    while [[ $out == *' ' ]]; do out=${out% }; done
+    printf '%s\t%s\t%s\n' "$name" "$pr" "$out"
+  done <<<"$rows"
+}
+
+# fill <n>: n spaces.
+fill() { (($1 > 0)) && printf '%*s' "$1" ''; return 0; }
+
+# gb_ab <ahead> <behind> <gone>: "↑3 ↓2", "gone" or "".
+gb_ab() {
+  if [[ -n $3 ]]; then printf 'gone'; return; fi
+  local s=""
+  [[ -n $1 ]] && s="↑$1"
+  [[ -n $2 ]] && s+="${s:+ }↓$2"
+  printf '%s' "$s"
+}
+
+# gb_open <pr number>: open it in the browser, print its URL.
+gb_open() {
+  gh pr view "$1" --json url -q .url 2>/dev/null
+  gh pr view "$1" --web >&2
+}
+
+cmd_b() {
+  local open=0 target=""
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      -o | --open) open=1 ;;
+      -*) err "unknown option: $1"; return 2 ;;
+      *)
+        if [[ $open -eq 0 || -n $target ]]; then err "usage: gb [-o [branch]]"; return 2; fi
+        target=$1 ;;
+    esac
+    shift
+  done
+  git rev-parse --git-dir >/dev/null 2>&1 || { err "not inside a git repository"; return 1; }
+
+  if [[ $open -eq 1 && -n $target ]]; then
+    local num
+    num=$(gb_prs | awk -F'\t' -v b="$target" '$1 == b { print $2; exit }')
+    if [[ -z $num ]]; then err "no PR found for $target"; return 1; fi
+    gb_open "$num"
+    return
+  fi
+
+  local rows label default
+  rows=$(gb_rows)
+  if [[ -z $rows ]]; then err "no branches"; return 1; fi
+  default=$(default_branch 2>/dev/null)
+  label="vs ${default:-origin/HEAD}"
+
+  if [[ $open -eq 0 ]]; then
+    local color=0
+    [[ -t 1 ]] && color=1
+    gb_render "$color" "$label" "$rows" | cut -f3-
+    return
+  fi
+
+  # Picker: branches with a PR only.
+  local picked
+  picked=$(gb_render 1 "$label" "$rows" | awk -F'\t' 'NR == 1 || $2 != ""')
+  if [[ $picked != *$NL* ]]; then err "no branches with PRs"; return 1; fi
+  picked=$(printf '%s\n' "$picked" | picker --ansi --layout=reverse --header-lines=1 --delimiter="$TAB" --with-nth=3 \
+    --prompt='open PR> ' --preview="$(preview_cmd _preview-branch '{1}')") || return 1
+  picked=${picked#*$TAB}
+  gb_open "${picked%%$TAB*}"
+}
+
+# ---------------------------------------------------------------------------
 # completion data
 # ---------------------------------------------------------------------------
 
@@ -815,6 +1042,7 @@ cmd_complete() {
       { git for-each-ref --format='%(refname:short)' refs/heads
         git for-each-ref --format='%(refname:lstrip=3)' refs/remotes/origin
       } 2>/dev/null | grep -vx HEAD | sort -u ;;
+    locals) git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null ;;
     refs) git for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>/dev/null ;;
     worktrees) worktrees 2>/dev/null | cut -f1 | sed 's|.*/||' ;;
   esac
@@ -832,6 +1060,7 @@ main() {
     bd) cmd_bd "$@" ;;
     st) cmd_st "$@" ;;
     pr) cmd_pr "$@" ;;
+    b) cmd_b "$@" ;;
     clone) cmd_clone "$@" ;;
     fix) cmd_fix "$@" ;;
     root) repo_root ;;

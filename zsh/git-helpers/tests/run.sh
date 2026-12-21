@@ -323,6 +323,73 @@ test_co_picker() {
   grep -q -- '--layout=reverse --no-sort' "$TMP/fzf_args" || fail_msg "locals on top while filtering"
 }
 
+# --- b ---------------------------------------------------------------------
+
+# Branches for gb: feature/remote (worktree, 1 commit ahead, dirty), loc (no
+# changes), main (current), old (upstream gone).
+setup_b() {
+  cp -r "$ORIGIN" origin2
+  helpers clone "file://$PWD/origin2" repo >/dev/null 2>&1
+  R="$PWD/repo"
+  cd "$R/main"
+  helpers add feature/remote >/dev/null 2>&1
+  (cd "$R/feature-remote" && printf 'a\nb\n' > x && git add x && git commit -qm x &&
+    echo more >> r && printf '1\n2\n' > u)
+  git branch -q loc origin/main
+  git branch -q old origin/other
+  git -C ../../origin2 branch -qD other
+  git fetch -q --prune origin
+  # gh pr list rows: number state isDraft isCrossRepository owner head.
+  # feature/remote has an older closed PR listed first; its open one wins.
+  GH_OUT=$'2\tCLOSED\tfalse\tfalse\tme\tfeature/remote\n5\tOPEN\tfalse\tfalse\tme\tfeature/remote\n9\tMERGED\tfalse\tfalse\tme\told\n7\tOPEN\ttrue\ttrue\talice\tmain'
+  export GH_OUT
+}
+
+test_b_table() {
+  setup_b
+  local out
+  out=$(helpers b)
+  [[ $out != *$'\e'* ]] || fail_msg "colors when piped"
+  eq "$(sed -n 1p <<<"$out")" "  branch          vs main  uncommitted  upstream  PR"
+  eq "$(printf '%s\n' "$out" | sed -n 3,4p)" "  loc
+* main"
+  # Glob: arrow padding depends on the locale's character counting.
+  [[ $(sed -n 2p <<<"$out") == '  feature/remote  +3 -0    +3 -0        ↑1  '*' #5 open' ]] || fail_msg "feature row: $out"
+  [[ $(sed -n 5p <<<"$out") == '  old             +1 -0                 gone  '*'#9 merged' ]] || fail_msg "old row: $out"
+}
+
+test_b_no_gh() {
+  setup_b
+  unset GH_OUT
+  local out
+  out=$(helpers b 2>&1)
+  [[ $out != *'#'* && $out != *'unexpectedly'* ]] || fail_msg "PR column without gh: $out"
+  eq "$(sed -n 1p <<<"$out")" "  branch          vs main  uncommitted  upstream"
+  [[ $(sed -n 2p <<<"$out") == '  feature/remote  +3 -0    +3 -0        ↑1' ]] || fail_msg "row: $out"
+}
+
+test_b_open() {
+  setup_b
+  : > "$TMP/gh_calls"
+  GH_VIEW=https://x/pull/5 helpers b -o feature/remote >out 2>/dev/null
+  eq "$(cat out)" https://x/pull/5
+  grep -qx 'pr view 5 --web' "$TMP/gh_calls" || fail_msg "opened #5"
+  ! helpers b -o loc 2>err || fail_msg "no PR should fail"
+  grep -q 'no PR found for loc' err || fail_msg "error text"
+  ! helpers b loc 2>/dev/null || fail_msg "branch without -o"
+}
+
+test_b_open_picker() {
+  setup_b
+  : > "$TMP/gh_calls"
+  FZF_PICK='^old'$'\t' GH_VIEW=https://x/pull/9 helpers b -o >/dev/null 2>&1
+  # The header row, then rows with a PR.
+  eq "$(cut -f1,2 "$TMP/fzf_in" | tr '\t\n' ': ')" ": feature/remote:5 old:9 "
+  grep -q -- '--header-lines=1' "$TMP/fzf_args" || fail_msg "header line"
+  grep -qx 'pr view 9 --web' "$TMP/gh_calls" || fail_msg "opened #9"
+  grep -q -- '--with-nth=3' "$TMP/fzf_args" || fail_msg "hidden fields"
+}
+
 # --- rm --------------------------------------------------------------------
 
 test_rm_deletes_branch() {

@@ -8,6 +8,7 @@ typeset -g _GIT_HELPERS_BIN=${GIT_HELPERS_BIN:-${${(%):-%x}:A:h}/git-helpers.sh}
 function gwa { $_GIT_HELPERS_BIN add "$@" }
 function gco { $_GIT_HELPERS_BIN co "$@" }
 function gbd { $_GIT_HELPERS_BIN bd "$@" }
+function gb { $_GIT_HELPERS_BIN b "$@" }
 function gss { $_GIT_HELPERS_BIN st "$@" }
 function gpr { $_GIT_HELPERS_BIN pr "$@" }
 function gclone { $_GIT_HELPERS_BIN clone "$@" }
@@ -42,10 +43,12 @@ _git_helpers_comp_gwa() {
     '1:branch:{_git_helpers_compadd branches}' '2:base:{_git_helpers_compadd refs}'
 }
 _git_helpers_comp_gco() { _arguments '1:branch:{_git_helpers_compadd branches}' }
+_git_helpers_comp_gb() { _arguments '(-o --open)'{-o,--open}'[open a PR (picker if no branch)]' '1:branch:{_git_helpers_compadd locals}' }
 _git_helpers_comp_gwr() { _arguments '-k[keep branches]' '-f[force remove dirty worktrees]' '*:worktree:{_git_helpers_compadd worktrees}' }
 
 if (( $+functions[compdef] )); then
   compdef _git_helpers_comp_gwa gwa
   compdef _git_helpers_comp_gco gco
   compdef _git_helpers_comp_gwr gwr
+  compdef _git_helpers_comp_gb gb
 fi

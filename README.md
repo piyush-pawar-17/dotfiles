@@ -13,7 +13,7 @@ configuration is linked into `~/.config`.
 ## Repository Layout
 
 - `zsh/`, `tmux/`, `nvim/`: Shell, terminal multiplexer, and Neovim configuration
-- `zsh/git-helpers/`: Git worktree, branch and status helpers (`gwa`, `gwr`, `gco`, `gbd`, `gss`) for
+- `zsh/git-helpers/`: Git worktree, branch and status helpers (`gwa`, `gwr`, `gco`, `gbd`, `gb`, `gss`) for
   a bare repo with flat worktrees
 - `starship.toml`, `tmux-sessionizer`, `.gitconfig`: Prompt, tmux project
   switcher, and Git configuration with delta
