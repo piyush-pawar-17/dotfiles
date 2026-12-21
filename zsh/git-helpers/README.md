@@ -1,7 +1,8 @@
 # git-helpers
 
 Git helpers for a bare repo at `<repo>/.git` with flat worktrees at
-`<repo>/<branch with / replaced by ->`.
+`<repo>/<branch>`, with each `/` in the branch name replaced by `-`
+(`feat/login` → `feat-login`).
 
 - `git-helpers.sh`: bash executable with all the logic (bash 3.2+, so stock macOS works).
 - `git-helpers.zsh`: short commands and completion for zsh.
