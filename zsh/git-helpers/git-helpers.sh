@@ -667,7 +667,7 @@ cmd_fix() {
 # st — short status with line counts, split into sections
 # ---------------------------------------------------------------------------
 
-# quiet_diff <git diff options ...>: git diff without the warning that it skipped
+# quiet_diff <git diff options...>: git diff without the warning that it skipped
 # exhaustive rename detection on too many files. git status skips it silently.
 quiet_diff() {
   { git diff "$@" 2>&1 >&3 | grep -v -e 'exhaustive rename detection' -e 'diff.renameLimit' >&2; } 3>&1
@@ -815,15 +815,32 @@ cmd_st() {
 
 US=$'\x1f'
 
-# gb_prs: "<local branch>\t<number>\t<state>" per branch with a PR, one gh call.
-# Fork PRs map to "<owner>/<head>" (as gwa names them). A branch with several
-# PRs gets its open one, else the newest. State: open, draft, merged, closed.
-# Prints nothing if gh is missing or fails.
+# gb_prs [branch...]: "<local branch>\t<number>\t<state>" per branch with a PR.
+# One GraphQL call asks for the PRs of each branch (default: all local
+# branches), so the repo's PR count does not matter. A fork PR maps to
+# "<owner>/<head>" (as gwa names it), so "<owner>/<head>" also asks for <head>.
+# A branch with several PRs gets its open one, else the newest. State: open,
+# draft, merged, closed. Prints nothing if gh is missing or fails.
 gb_prs() {
   command -v gh >/dev/null 2>&1 || return 0
-  gh pr list --state all --limit 200 \
-    --json number,state,isDraft,isCrossRepository,headRepositoryOwner,headRefName \
-    -q '.[] | [(.number|tostring), .state, (.isDraft|tostring), (.isCrossRepository|tostring), .headRepositoryOwner.login, .headRefName] | @tsv' \
+  local heads h i=0 vars="" fields="" args=()
+  heads=$(if (($#)); then printf '%s\n' "$@"; else git for-each-ref --format='%(refname:short)' refs/heads; fi |
+    awk 'NF { print; if (i = index($0, "/")) print substr($0, i + 1) }' | sort -u)
+  [[ -n $heads ]] || return 0
+  # Branch names go in as variables: no quoting in the query text.
+  while IFS= read -r h; do
+    vars+=", \$h$i: String!"
+    fields+=" h$i: pullRequests(headRefName: \$h$i, first: 50, orderBy: {field: CREATED_AT, direction: DESC}) { ...pr }"
+    args+=(-f "h$i=$h")
+    i=$((i + 1))
+  done <<<"$heads"
+  gh api graphql "${args[@]}" -F owner='{owner}' -F name='{repo}' -f query="
+query(\$owner: String!, \$name: String!$vars) {
+  repository(owner: \$owner, name: \$name) {$fields }
+}
+fragment pr on PullRequestConnection {
+  nodes { number state isDraft isCrossRepository headRepositoryOwner { login } headRefName }
+}" -q '.data.repository[].nodes[] | [(.number|tostring), .state, (.isDraft|tostring), (.isCrossRepository|tostring), .headRepositoryOwner.login, .headRefName] | @tsv' \
     2>/dev/null | awk -F'\t' '
       {
         b = ($4 == "true") ? $5 "/" $6 : $6
@@ -855,36 +872,60 @@ wt_counts() {
 
 # gb_rows: per local branch, fields joined by $US:
 # name current add del wadd wdel ahead behind gone pr state
-gb_rows() {
-  local current default base="" prs name track wt ad a d wa wd ahead behind gone pr st line
+# The PRs (one gh call) and the branches' counts are made at the same time,
+# up to one branch per CPU at once; rows keep for-each-ref order.
+gb_rows() (
+  local current default base="" wts dir name track i=0 j max
+  local -a pids=() files=()
   current=$(git branch --show-current 2>/dev/null)
   default=$(default_branch 2>/dev/null)
   git rev-parse --verify --quiet origin/HEAD >/dev/null && base=origin/HEAD
-  prs=$(gb_prs)
+  wts=$(worktrees 2>/dev/null)
+  dir=$(mktemp -d "${TMPDIR:-/tmp}/git-helpers-b.XXXXXX") || exit 1
+  trap 'rm -rf "$dir"' EXIT
+  gb_prs >"$dir/prs" &
+  max=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || max=4
   while IFS=$TAB read -r name track; do
-    a="" d="" wa="" wd="" ahead="" behind="" gone="" pr="" st=""
-    if [[ -n $base && $name != "$default" ]]; then
-      ad=$(git diff --numstat "$base...refs/heads/$name" -- 2>/dev/null |
-        awk '{ a += $1; d += $2 } END { if (NR) print a + 0, d + 0 }')
-      [[ -n $ad ]] && read -r a d <<<"$ad"
+    gb_row "$name" "$track" "$current" "$default" "$base" "$wts" >"$dir/$i" &
+    pids+=($!)
+    files+=("$dir/$i")
+    i=$((i + 1))
+    if ((${#pids[@]} >= max)); then
+      wait "${pids[@]}"
+      pids=()
     fi
-    if wt=$(worktree_of "$name"); then
-      IFS=$TAB read -r wa wd <<<"$(wt_counts "$wt")"
-      [[ ${wa:-0} == 0 && ${wd:-0} == 0 ]] && wa="" wd=""
-    fi
-    case $track in
-      gone) gone=1 ;;
-      *)
-        [[ $track =~ ahead\ ([0-9]+) ]] && ahead=${BASH_REMATCH[1]}
-        [[ $track =~ behind\ ([0-9]+) ]] && behind=${BASH_REMATCH[1]}
-        ;;
-    esac
-    if [[ -n $prs ]]; then
-      line=$(printf '%s\n' "$prs" | awk -F'\t' -v b="$name" '$1 == b { print $2 "\t" $3; exit }')
-      [[ -n $line ]] && IFS=$TAB read -r pr st <<<"$line"
-    fi
-    printf '%s\n' "$name$US$([[ $name == "$current" ]] && echo 1)$US$a$US$d$US$wa$US$wd$US$ahead$US$behind$US$gone$US$pr$US$st"
   done < <(git for-each-ref --format='%(refname:short)%09%(upstream:track,nobracket)' refs/heads)
+  wait
+  ((i > 0)) || exit 0
+  # Add each row's PR number and state.
+  awk -v US="$US" '
+    FILENAME == ARGV[1] { split($0, f, "\t"); pr[f[1]] = f[2]; st[f[1]] = f[3]; next }
+    { n = substr($0, 1, index($0, US) - 1); print $0 US pr[n] US st[n] }' "$dir/prs" "${files[@]}"
+)
+
+# gb_row <name> <track> <current> <default> <base> <worktrees>: one gb_rows
+# row without its PR fields: name current add del wadd wdel ahead behind gone.
+gb_row() {
+  local name=$1 track=$2 a="" d="" wa="" wd="" ahead="" behind="" gone="" ad wt
+  if [[ -n $5 && $name != "$4" ]]; then
+    ad=$(git diff --numstat "$5...refs/heads/$name" -- 2>/dev/null |
+      awk '{ a += $1; d += $2 } END { if (NR) print a + 0, d + 0 }')
+    [[ -n $ad ]] && read -r a d <<<"$ad"
+  fi
+  wt=$(printf '%s\n' "$6" | awk -F'\t' -v b="$name" '$2 == b { print $1; exit }')
+  if [[ -n $wt ]]; then
+    ad=$(wt_counts "$wt")
+    IFS=$TAB read -r wa wd <<<"$ad"
+    [[ ${wa:-0} == 0 && ${wd:-0} == 0 ]] && wa="" wd=""
+  fi
+  case $track in
+    gone) gone=1 ;;
+    *)
+      [[ $track =~ ahead\ ([0-9]+) ]] && ahead=${BASH_REMATCH[1]}
+      [[ $track =~ behind\ ([0-9]+) ]] && behind=${BASH_REMATCH[1]}
+      ;;
+  esac
+  printf '%s\n' "$name$US$([[ $name == "$3" ]] && echo 1)$US$a$US$d$US$wa$US$wd$US$ahead$US$behind$US$gone"
 }
 
 # pad <plain> <colored> <width> [r]: the colored text, padded to width by the
@@ -905,29 +946,26 @@ gb_render() {
   [[ $c == 1 ]] && g=$GREEN r=$RED y=$YELLOW m=$'\e[35m' dm=$DIM b=$'\e[1m' off=$RESET
   local h_name=branch h_wt=uncommitted h_ab=upstream h_pr=PR
   local name cur a d wa wd ahead behind gone pr st s
-  # Number widths ("+N" / "-N") for both count columns, then column widths.
-  local w_n=${#h_name} w_a=0 w_d=0 w_wa=0 w_wd=0 w_ab=0 w_pr=0 c_base=0 c_wt=0
+  # Column widths: the widest "+N/-N" (or title) for each count column.
+  local w_n=${#h_name} w_ab=0 w_pr=0 c_base=0 c_wt=0
   while IFS=$US read -r name cur a d wa wd ahead behind gone pr st; do
     [[ -z $name ]] && continue
     ((${#name} > w_n)) && w_n=${#name}
-    [[ -n $a ]] && { ((${#a} + 1 > w_a)) && w_a=$((${#a} + 1)); ((${#d} + 1 > w_d)) && w_d=$((${#d} + 1)); }
-    [[ -n $wa ]] && { ((${#wa} + 1 > w_wa)) && w_wa=$((${#wa} + 1)); ((${#wd} + 1 > w_wd)) && w_wd=$((${#wd} + 1)); }
+    s="+$a/-$d"; [[ -n $a ]] && ((${#s} > c_base)) && c_base=${#s}
+    s="+$wa/-$wd"; [[ -n $wa ]] && ((${#s} > c_wt)) && c_wt=${#s}
     s=$(gb_ab "$ahead" "$behind" "$gone"); ((${#s} > w_ab)) && w_ab=${#s}
     [[ -n $pr ]] && w_pr=1
   done <<<"$rows"
-  ((w_a > 0)) && { c_base=$((w_a + 1 + w_d)); ((${#h_base} > c_base)) && c_base=${#h_base}; }
-  ((w_wa > 0)) && { c_wt=$((w_wa + 1 + w_wd)); ((${#h_wt} > c_wt)) && c_wt=${#h_wt}; }
+  ((c_base > 0 && ${#h_base} > c_base)) && c_base=${#h_base}
+  ((c_wt > 0 && ${#h_wt} > c_wt)) && c_wt=${#h_wt}
   ((w_ab > 0 && ${#h_ab} > w_ab)) && w_ab=${#h_ab}
 
-  # counts <add> <del> <w add> <w del> <column width> <add color>
+  # counts <add> <del> <column width> <add color>: "+add/-del", the "/" plain.
   counts() {
     if [[ -n $1 ]]; then
-      pad "+$1" "$6+$1$off" "$3" r
-      printf ' '
-      pad "-$2" "$r-$2$off" "$4" r
-      fill $(($5 - $3 - 1 - $4))
+      pad "+$1/-$2" "$4+$1$off/$r-$2$off" "$3"
     else
-      fill "$5"
+      fill "$3"
     fi
   }
 
@@ -944,16 +982,16 @@ gb_render() {
   while IFS=$US read -r name cur a d wa wd ahead behind gone pr st; do
     [[ -z $name ]] && continue
     if [[ -n $cur ]]; then out=$(pad "* $name" "$g* $name$off" $((w_n + 2))); else out="  $(pad "$name" "$name" "$w_n")"; fi
-    ((c_base > 0)) && out+="  $(counts "$a" "$d" "$w_a" "$w_d" "$c_base" "$g")"
-    ((c_wt > 0)) && out+="  $(counts "$wa" "$wd" "$w_wa" "$w_wd" "$c_wt" "$y")"
+    ((c_base > 0)) && out+="  $(counts "$a" "$d" "$c_base" "$g")"
+    ((c_wt > 0)) && out+="  $(counts "$wa" "$wd" "$c_wt" "$y")"
     if ((w_ab > 0)); then
       plain=$(gb_ab "$ahead" "$behind" "$gone")
       if [[ -n $gone ]]; then
         col="$r$plain$off"
       else
         col=""
-        [[ -n $ahead ]] && col="$g↑$ahead$off"
-        [[ -n $behind ]] && col+="${col:+ }$r↓$behind$off"
+        [[ -n $ahead ]] && col="${g}↑$ahead$off"
+        [[ -n $behind ]] && col+="${col:+ }${r}↓$behind$off"
       fi
       out+="  $(pad "$plain" "$col" "$w_ab")"
     fi
@@ -1003,7 +1041,7 @@ cmd_b() {
 
   if [[ $open -eq 1 && -n $target ]]; then
     local num
-    num=$(gb_prs | awk -F'\t' -v b="$target" '$1 == b { print $2; exit }')
+    num=$(gb_prs "$target" | awk -F'\t' -v b="$target" '$1 == b { print $2; exit }')
     if [[ -z $num ]]; then err "no PR found for $target"; return 1; fi
     gb_open "$num"
     return

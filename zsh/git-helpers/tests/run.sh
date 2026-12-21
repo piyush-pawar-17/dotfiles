@@ -339,7 +339,7 @@ setup_b() {
   git branch -q old origin/other
   git -C ../../origin2 branch -qD other
   git fetch -q --prune origin
-  # gh pr list rows: number state isDraft isCrossRepository owner head.
+  # gh api graphql rows (after -q): number state isDraft isCrossRepository owner head.
   # feature/remote has an older closed PR listed first; its open one wins.
   GH_OUT=$'2\tCLOSED\tfalse\tfalse\tme\tfeature/remote\n5\tOPEN\tfalse\tfalse\tme\tfeature/remote\n9\tMERGED\tfalse\tfalse\tme\told\n7\tOPEN\ttrue\ttrue\talice\tmain'
   export GH_OUT
@@ -354,8 +354,23 @@ test_b_table() {
   eq "$(printf '%s\n' "$out" | sed -n 3,4p)" "  loc
 * main"
   # Glob: arrow padding depends on the locale's character counting.
-  [[ $(sed -n 2p <<<"$out") == '  feature/remote  +3 -0    +3 -0        ↑1  '*' #5 open' ]] || fail_msg "feature row: $out"
-  [[ $(sed -n 5p <<<"$out") == '  old             +1 -0                 gone  '*'#9 merged' ]] || fail_msg "old row: $out"
+  [[ $(sed -n 2p <<<"$out") == '  feature/remote  +3/-0    +3/-0        ↑1  '*' #5 open' ]] || fail_msg "feature row: $out"
+  [[ $(sed -n 5p <<<"$out") == '  old             +1/-0                 gone  '*'#9 merged' ]] || fail_msg "old row: $out"
+}
+
+test_b_pr_query() {
+  setup_b
+  : > "$TMP/gh_calls"
+  helpers b >/dev/null
+  # One call, with each local branch, and the part after "<owner>/".
+  eq "$(grep -c '^api graphql' "$TMP/gh_calls")" 1
+  local h
+  for h in feature/remote remote loc main old; do
+    grep -Eq " -f h[0-9]+=$h( |\$)" "$TMP/gh_calls" || fail_msg "no query for $h"
+  done
+  : > "$TMP/gh_calls"
+  GH_VIEW=https://x/pull/5 helpers b -o feature/remote >/dev/null 2>&1
+  ! grep -Eq ' -f h[0-9]+=loc( |$)' "$TMP/gh_calls" || fail_msg "gb -o <branch> asks for one branch"
 }
 
 test_b_no_gh() {
@@ -365,7 +380,7 @@ test_b_no_gh() {
   out=$(helpers b 2>&1)
   [[ $out != *'#'* && $out != *'unexpectedly'* ]] || fail_msg "PR column without gh: $out"
   eq "$(sed -n 1p <<<"$out")" "  branch          vs main  uncommitted  upstream"
-  [[ $(sed -n 2p <<<"$out") == '  feature/remote  +3 -0    +3 -0        ↑1' ]] || fail_msg "row: $out"
+  [[ $(sed -n 2p <<<"$out") == '  feature/remote  +3/-0    +3/-0        ↑1' ]] || fail_msg "row: $out"
 }
 
 test_b_open() {

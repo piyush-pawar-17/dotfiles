@@ -142,27 +142,31 @@ user's shell, except the `gwr` wrapper as noted below.
 
 ```
   branch          vs main  uncommitted  upstream  PR
-  feature/remote  +3 -0    +3 -0        ↑1        #5 open
+  feature/remote  +3/-0    +3/-0        ↑1        #5 open
   loc
 * main
-  old             +1 -0                 gone      #9 merged
+  old             +1/-0                 gone      #9 merged
 ```
 
 - A bold header row titles the columns (both counts are plain numbers), then
   one row per local branch (`for-each-ref` order); current one marked `*` in
   green. Columns, each left out (with its title) when no row has a value:
-  - `vs <default>`: `+added -removed` of the branch's commits vs `origin/HEAD`
+  - `vs <default>`: `+added/-removed` (added green, removed red, `/` plain) of the branch's commits vs `origin/HEAD`
     (`git diff origin/HEAD...<branch>`, what a PR shows). Blank for the default
     branch and branches with no changes.
-  - `uncommitted`: `+added -removed` in yellow, in the branch's worktree
+  - `uncommitted`: `+added/-removed`, added in yellow, in the branch's worktree
     (staged + unstaged vs `HEAD`, untracked files counted as added, as in
     `gss`). Blank without a worktree or when clean.
   - `upstream`: `↑ahead ↓behind` vs the upstream (local refs, no fetch), or red `gone`.
-  - `PR`: `#N <state>` from one `gh pr list --state all --limit 200` call.
+  - `PR`: `#N <state>` from one `gh api graphql` call that asks for the PRs
+    of each local branch by head name (`<owner>/<head>` also asks for
+    `<head>`), so the repo's PR count does not matter.
     States: `open` (green), `draft` (dim), `merged` (magenta), `closed` (red).
     Fork PRs match `<owner>/<head>`, as `gwa` names them. A branch with several
     PRs shows its open one, else the newest. No `gh`, or a failing one: no PR
     column.
+- The PR call and the branches' counts run at the same time (up to one branch
+  per CPU at once); rows keep `for-each-ref` order.
 - Colors only when stdout is a terminal.
 - `gb -o <branch>`: open that branch's PR in the browser (`gh pr view <N>
   --web`) and print its URL; error if it has none.
