@@ -115,7 +115,8 @@ user's shell, except the `gwr` wrapper as noted below.
   shown as is.
 - No argument → fzf picker:
   - Local branches first (current one marked `*` in green), then remote-only
-    branches (dimmed, tagged `(origin)`). `origin/HEAD` is not listed. Picking
+    branches (dimmed, tagged `(origin)`). The list reads top-down and keeps
+    this order while filtering (no score sort), so local matches stay on top. `origin/HEAD` is not listed. Picking
     a remote-only branch creates a tracking branch (git's checkout DWIM).
   - Preview (colored): ahead/behind vs `origin/HEAD` and the worktree path if the
     branch has one (on top, so a long log can't push them out of view), then
@@ -129,9 +130,10 @@ user's shell, except the `gwr` wrapper as noted below.
 2. Branches whose upstream is gone are listed first with a red `[gone]` tag and
    preselected.
 3. While the list is open, `git fetch --prune origin` runs (header:
-   `fetching origin…`). When it finishes, the list is reloaded: selections are
-   kept by branch name, and branches the fetch turned `[gone]` are selected too
-   (only while no query is typed, since rows are selected by position). If the
+   `fetching origin…`). When it finishes, the list is reloaded in the same
+   order, so no row moves: selections are kept by branch name, and branches the
+   fetch turned `[gone]` get the tag and are selected where they are (only while
+   no query is typed, since rows are selected by position). If the
    fetch fails, the header says so and the local list stays.
 4. Same preview as `gco`.
 5. Delete the selected branches with `git branch -D`.
@@ -269,7 +271,8 @@ and 5. Each test runs in its own folder with a throwaway local "origin". `fzf` a
   piped.
 - `gbd`: protected branches excluded, list built before any fetch, `[gone]`
   branches listed first and preselected, branches the fetch turns `[gone]`
-  selected after it, fetch failure shown in the header.
+  selected in place after it (the reload keeps the order), fetch failure
+  shown in the header.
 - `gclone` / `gfix`: layout, refspec, `origin/HEAD`, default directory name.
 - Previews and completion data.
 - Wrapper: zsh `gwr` moves out of a removed worktree; the short commands are

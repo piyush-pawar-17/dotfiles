@@ -408,7 +408,9 @@ cmd_co() {
 
   if [[ -z $rows ]]; then err "no branches"; return 1; fi
   local picked
-  picked=$(printf '%s' "$rows" | picker --ansi --delimiter="$TAB" --with-nth=3 \
+  # Top-down and unsorted, so local branches stay above origin ones, also
+  # while filtering.
+  picked=$(printf '%s' "$rows" | picker --ansi --layout=reverse --no-sort --delimiter="$TAB" --with-nth=3 \
     --prompt='checkout> ' --preview="$(preview_cmd _preview-branch '{2}' '{1}')") || return 1
   git checkout "${picked%%$TAB*}"
 }
@@ -420,21 +422,31 @@ cmd_co() {
 # The list opens at once from local refs. On its first load fzf preselects the
 # [gone] rows and starts `git fetch --prune` (_bd-rows fetch) through
 # reload-sync, which swaps the list in only when the fetch is done. Selections
-# carry over by branch name (--id-nth=1). The second load selects branches that
-# the fetch turned [gone]. A state file tells the two loads apart.
+# carry over by branch name (--id-nth=1). The reloaded list keeps the first
+# list's order, so rows don't jump under the cursor; the second load selects,
+# in place, branches that the fetch turned [gone]. A state file tells the two
+# loads apart.
 
-# bd_rows: one "<name>\t<shown>" row per deletable branch, [gone] ones first.
+# bd_rows [state]: one "<name>\t<shown>" row per deletable branch, [gone] ones
+# first. With <state>, "first" means the rows recorded [gone] on the first
+# load, so the order matches the list fzf opened with.
 bd_rows() {
-  local current default p b name track in_wt=$NL gone="" rest=""
+  local state=${1:-} current default p b name track first in_wt=$NL gone="" rest=""
   current=$(git branch --show-current 2>/dev/null)
   default=$(default_branch 2>/dev/null)
   while IFS=$TAB read -r p b; do [[ -n $b ]] && in_wt+="$b$NL"; done < <(worktrees)
   while IFS=$TAB read -r name track; do
     [[ $name == "$current" || $name == "$default" || $in_wt == *"$NL$name$NL"* ]] && continue
-    if [[ $track == '[gone]' ]]; then
-      gone+="$name$TAB$name $RED[gone]$RESET$NL"
+    if [[ -n $state ]]; then
+      grep -qxF "gone $name" "$state" && first=1 || first=""
     else
-      rest+="$name$TAB$name$NL"
+      [[ $track == '[gone]' ]] && first=1 || first=""
+    fi
+    [[ $track == '[gone]' ]] && track=" $RED[gone]$RESET" || track=""
+    if [[ -n $first ]]; then
+      gone+="$name$TAB$name$track$NL"
+    else
+      rest+="$name$TAB$name$track$NL"
     fi
   done < <(git for-each-ref --format='%(refname:short)%09%(upstream:track)' refs/heads)
   printf '%s' "$gone$rest"
@@ -445,6 +457,8 @@ bd_rows() {
 cmd_bd_rows() {
   if [[ ${1:-} == fetch ]]; then
     git fetch --prune --quiet origin >/dev/null 2>&1 || echo fetch-failed >>"$2"
+    bd_rows "$2"
+    return
   fi
   bd_rows
 }
@@ -452,8 +466,8 @@ cmd_bd_rows() {
 # _bd-load <state>: fzf actions for a load event (see above).
 cmd_bd_load() {
   local state=$1 rows line name i=0 acts=""
-  rows=$(bd_rows)
   if [[ ! -s $state ]]; then
+    rows=$(bd_rows)
     # First load: preselect [gone] rows, record them, then fetch.
     printf 'loaded\n' >"$state"
     while IFS= read -r line; do
@@ -464,12 +478,14 @@ cmd_bd_load() {
     printf '%sfirst+reload-sync:%s' "$acts" "$(preview_cmd _bd-rows fetch "$(printf '%q' "$state")")"
     return
   fi
-  # After the fetch: select rows that became [gone], by position, only while
-  # the list is unfiltered (positions are list positions). Keep the cursor.
+  # After the fetch: select rows that became [gone], in place, by position,
+  # only while the list is unfiltered (positions are list positions). Keep the
+  # cursor.
+  rows=$(bd_rows "$state")
   if [[ -z ${FZF_QUERY:-} ]]; then
     while IFS= read -r line; do
       i=$((i + 1))
-      [[ $line == *'[gone]'* ]] || break
+      [[ $line == *'[gone]'* ]] || continue
       name=${line%%$TAB*}
       grep -qxF "gone $name" "$state" || acts+="pos($i)+select+"
     done <<<"$rows"

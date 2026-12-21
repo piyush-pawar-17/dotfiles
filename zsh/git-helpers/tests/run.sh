@@ -320,6 +320,7 @@ test_co_picker() {
   eq "$(cut -f1 "$TMP/fzf_in" | head -2 | tr '\n' ' ')" "loc main "
   grep -q $'^other\torigin/other\t.*(origin)' "$TMP/fzf_in" || fail_msg "remote row"
   ! grep -q $'^HEAD\t' "$TMP/fzf_in" || fail_msg "origin/HEAD listed"
+  grep -q -- '--layout=reverse --no-sort' "$TMP/fzf_args" || fail_msg "locals on top while filtering"
 }
 
 # --- rm --------------------------------------------------------------------
@@ -436,7 +437,8 @@ test_bd() {
 }
 
 # The load handler: first load preselects [gone] rows and starts the fetch;
-# the second selects rows the fetch turned [gone] and keeps the cursor.
+# the second selects rows the fetch turned [gone] in place (the reload keeps
+# the first list's order) and keeps the cursor.
 test_bd_load() {
   cp -r "$ORIGIN" origin2
   helpers clone "file://$PWD/origin2" repo >/dev/null 2>&1
@@ -456,8 +458,8 @@ test_bd_load() {
   [[ $out == 'toggle+down+first+reload-sync:'*'_bd-rows fetch '* ]] || fail_msg "first load: $out"
   grep -qx 'gone old' "$state" || fail_msg "state records old"
   out=$(helpers _bd-rows fetch "$state" | cut -f1 | tr '\n' ' ')
-  eq "$out" "gonebr old free "
-  eq "$(FZF_POS=3 helpers _bd-load "$state")" "pos(1)+select+pos(3)+change-header()"
+  eq "$out" "old free gonebr "
+  eq "$(FZF_POS=2 helpers _bd-load "$state")" "pos(3)+select+pos(2)+change-header()"
   eq "$(FZF_QUERY=x helpers _bd-load "$state")" "change-header()"
   git remote set-url origin "file://$PWD/nope"
   helpers _bd-rows fetch "$state" >/dev/null
