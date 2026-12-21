@@ -21,7 +21,7 @@ _comp_options+=(globdots)
 source "${ZDOTDIR}/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh"
 source "${ZDOTDIR}/plugins/fast-syntax-highlighting/fast-syntax-highlighting.plugin.zsh"
 
-# Git helpers: gwa gwr gco gbd gb gss gpr gclone gfix gl glc gpc glo (after compinit)
+# Git helpers: gwa gwr gco gbd gb gss gpr gclone gfix gl glc gpc glo; ghelp lists them (after compinit)
 source "${ZDOTDIR}/git-helpers/git-helpers.zsh"
 
 # Keybinds

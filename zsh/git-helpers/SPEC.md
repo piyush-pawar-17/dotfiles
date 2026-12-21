@@ -26,7 +26,9 @@ The pain points this addresses:
 - `git-helpers.zsh`: sourced from `.zshrc` after `compinit`. Defines the short
   commands as functions (`gwa`=`add`, `gwr`=`rm`, `gco`=`co`, `gbd`=`bd`,
   `gb`=`b`, `gss`=`st`, `gpr`=`pr`, `gclone`=`clone`, `gfix`=`fix`), the
-  pull/push aliases, and completion.
+  pull/push/log commands, `ghelp`, and completion. Each short command takes
+  `-h`/`--help` as its first argument to print its usage, flags and examples;
+  `ghelp` lists them all, both from one table in the file.
   `GIT_HELPERS_BIN` overrides the script path.
 - No bash wrapper for now; `git-helpers.sh` itself does not depend on the user's shell.
 - Same files on the personal and work machines. Nothing machine-specific;
@@ -253,19 +255,16 @@ Runs `gclone` steps 2–4 on the current repo. Fixes the missing `origin/*` refs
 (the likely cause of pain 8). It does not delete existing local branches, since
 some may hold work.
 
-### Plain git aliases
+### Plain git commands
 
-The user's other git aliases live here too, so all git shortcuts are in one
-place. Kept as before, except `gpc` sets the upstream:
+The user's other git shortcuts live here too, so all of them are in one
+place. Once aliases; now functions so `-h` works, with git's completion
+(`compdef _git gl=git-pull ...`). Extra arguments pass through to git:
 
-```zsh
-alias gl='git pull origin'
-alias glc='git pull origin $(git branch --show-current)'
-alias gpc='git push -u origin $(git branch --show-current)'
-alias glo="git log --oneline --pretty=format:'%C(bold yellow)%h%C(reset)%C(reset)%C(auto)%d%C(reset) - %C(white)%s%C(reset) %C(dim white)- %an (%ar)'"
-```
-
-- `glo`: one-line log with hash, refs, subject, author and age.
+- `gl [branch]`: `git pull origin [branch]`.
+- `glc`: `git pull origin <current branch>`.
+- `gpc`: `git push -u origin <current branch>` (sets the upstream).
+- `glo [git log args]`: one-line log with hash, refs, subject, author and age.
 
 ## Completion
 

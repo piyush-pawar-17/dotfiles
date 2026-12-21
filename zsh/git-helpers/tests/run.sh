@@ -798,6 +798,18 @@ test_wrapper_zsh() {
   absent "$R/feat-w"
 }
 
+test_wrapper_help() {
+  command -v zsh >/dev/null || return 0
+  local name out
+  for name in gwa gwr gco gb gbd gss gpr gclone gfix gl glc gpc glo ghelp; do
+    out=$(zsh -fc 'source "$1/git-helpers.zsh"; '"$name"' -h && '"$name"' --help' _ "$ROOT") ||
+      fail_msg "$name -h failed"
+    [[ $out == "usage: $name"* && $out == *example* ]] || fail_msg "$name help: $out"
+  done
+  out=$(zsh -fc 'source "$1/git-helpers.zsh"; ghelp' _ "$ROOT")
+  [[ $out == *"gwa [-p path]"* && $out == *"glo [git log args]"* ]] || fail_msg "ghelp: $out"
+}
+
 # --- runner ----------------------------------------------------------------
 
 pass=0 failed=0

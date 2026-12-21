@@ -31,6 +31,7 @@ source ${ZDOTDIR}/git-helpers/git-helpers.zsh
 | `gss` | Short status split into staged / unstaged / untracked, with `+added -removed` lines |
 | `gl`, `glc`, `gpc` | Pull / pull current / push current (`-u`) |
 | `glo` | One-line log with refs, author and age |
+| `ghelp` | List these commands; `<cmd> -h` / `--help` shows one command's flags and examples |
 
 `gwa` uses a local branch if one exists, else tracks `origin/<branch>`, else
 branches from `[base]` (default `origin/HEAD`). `cd "$(gwa feat/x)"` to jump in.
