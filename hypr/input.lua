@@ -44,3 +44,7 @@ hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
 -- Enable touchpad gestures for moving focus (helpful on scrolling layout).
 -- hl.gesture({ fingers = 3, direction = "left", action = function() hl.dispatch(hl.dsp.focus({ direction = "l" })) end })
 -- hl.gesture({ fingers = 3, direction = "right", action = function() hl.dispatch(hl.dsp.focus({ direction = "r" })) end })
+
+-- Moving the mouse onto another monitor doesn't focus it; clicking or a keybind
+-- does (goes with follow_mouse = 0 above).
+hl.config({ misc = { mouse_move_focuses_monitor = false } })

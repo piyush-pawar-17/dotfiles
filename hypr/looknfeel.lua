@@ -63,3 +63,12 @@ hl.config({
     col = { border_active = "rgba(f38ba8bb)" },
   },
 })
+
+-- Leave the cursor alone when switching workspaces. Omarchy's defaults warp it to
+-- the centre of the focused window and hide it on any key press.
+hl.config({
+  cursor = {
+    warp_on_change_workspace = 0,
+    hide_on_key_press = false,
+  },
+})
